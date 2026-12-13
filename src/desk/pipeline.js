@@ -12,6 +12,7 @@ import { marketRegime, buildBriefing, newsTone } from './agents/briefing.js';
 import { scout } from './agents/scout.js';
 import { analyze, ANALYST_DEFAULTS } from './agents/analyst.js';
 import { STOCK_RULES } from './agents/stocks.js';
+import { radarForGroup } from './radar.js';
 import {
   DEFAULT_FEES, DEFAULT_RISK, equity, entryBlock, sizeForRisk, openPosition, closePosition, markDay,
 } from './engine/account.js';
@@ -146,7 +147,12 @@ export function analyzeGroup({ now, group, account, watch = {}, external = {}, l
   }
   analyses.sort((x, y) => y.rank - x.rank);
 
-  return { brief, reads, scouts, analyses, closed, watch: nextWatch };
+  // Opportunity radar: possible bargains and leaders in this sector, for display.
+  const benchSym = group.kind === 'crypto' ? 'BTC' : group.benchmark ?? null;
+  const benchRead = group.kind === 'crypto' ? reads.BTC ?? null : group.sectorD1 ? readChart(group.sectorD1, null) : null;
+  const radar = radarForGroup(reads, benchRead, benchSym);
+
+  return { brief, reads, scouts, analyses, closed, watch: nextWatch, radar };
 }
 
 // Execute approvals from every group against the shared account, best-ranked first.
@@ -211,7 +217,7 @@ export function runDesk({ now, account, groups, watch = {}, external = {}, liveP
   const opened = executeApprovals({ now, account, results, livePrices, prices, holds, config });
   markDay(account, now, prices);
   return {
-    groups: results.map(({ group, brief, scouts, analyses, closed, watch: w, reads }) => ({ id: group.id, label: group.label, kind: group.kind, brief, scouts, analyses, closed, watch: w, reads })),
+    groups: results.map(({ group, brief, scouts, analyses, closed, watch: w, reads, radar }) => ({ id: group.id, label: group.label, kind: group.kind, brief, scouts, analyses, closed, watch: w, reads, radar })),
     opened,
     closed: results.flatMap((r) => r.closed),
   };

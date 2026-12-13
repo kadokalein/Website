@@ -43,13 +43,17 @@ export function radarEntry(sym, read, benchRead = null) {
   };
 }
 
-// → { bargains: top N by bargain score, leaders: top N by strength }
-export function radarForGroup(reads, benchSym, n = 5) {
-  const bench = reads[benchSym] ?? null;
-  const rows = Object.entries(reads).map(([sym, r]) => radarEntry(sym, r, sym === benchSym ? null : bench)).filter(Boolean);
+// → { bargains: top N by bargain score, leaders: top N by strength, benchmark }
+//   benchRead: the read strength is measured against (BTC for crypto, the sector fund for stocks)
+export function radarForGroup(reads, benchRead = null, benchSym = null, n = 5) {
+  const rows = Object.entries(reads)
+    .map(([sym, r]) => radarEntry(sym, r, sym === benchSym ? null : benchRead))
+    .filter(Boolean)
+    .map(({ parts, ...row }) => ({ ...row, parts, why: radarWhy({ facts: row.facts }) }));
   return {
+    benchmark: benchSym,
     bargains: [...rows].sort((a, b) => b.bargain - a.bargain).slice(0, n),
-    leaders: rows.filter((r) => r.sym !== benchSym).sort((a, b) => b.leader - a.leader).slice(0, n),
+    leaders: rows.filter((r) => r.sym !== benchSym && r.facts.rs60 != null).sort((a, b) => b.leader - a.leader).slice(0, n),
   };
 }
 

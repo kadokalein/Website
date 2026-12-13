@@ -46,7 +46,28 @@ function freshState(now) {
     external: { headlines: [], sources: [], marketHeadlines: [], marketSources: [], fearGreed: null, coinbase: null, fetchedAt: 0 },
     last: null,
     log: [],
+    passed: [],
   };
+}
+
+const PASSED_MAX = 300;
+const PASSED_PER_SECTOR = 3;
+
+// The "passed on" log: each day, the top possible bargains in every sector that the desk did
+// NOT buy, with the price at the time — so the page can show what happened to them since.
+function notePassed(passed, groups, account, now) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const seen = new Set(passed.filter((p) => p.day === day).map((p) => `${p.sector}:${p.sym}`));
+  const add = [];
+  for (const g of groups) {
+    for (const row of (g.radar?.bargains ?? []).slice(0, PASSED_PER_SECTOR)) {
+      const key = `${g.id}:${row.sym}`;
+      if (seen.has(key) || account.positions[row.sym] || !(row.price > 0)) continue;
+      seen.add(key);
+      add.push({ sym: row.sym, sector: g.id, sectorLabel: g.label, day, time: now, price: row.price, score: row.bargain, why: row.why });
+    }
+  }
+  return add.length ? [...add, ...passed].slice(0, PASSED_MAX) : passed;
 }
 
 // v1 was crypto-only: its saved-for-later list and last run belong to the crypto sector.
@@ -332,12 +353,13 @@ export function DeskProvider({ children }) {
           const base = { id: s.id, label: s.label, kind: s.kind, benchmark: s.benchmark };
           if (sectorsOn[s.id] === false) return { ...base, status: 'disabled', statusText: 'Switched off in Portfolio settings.', brief: null, scouts: [], analyses: [] };
           const g = byId.get(s.id);
-          if (g) return { ...base, status: 'ok', statusText: '', brief: g.brief, scouts: g.scouts, analyses: g.analyses };
+          if (g) return { ...base, status: 'ok', statusText: '', brief: g.brief, scouts: g.scouts, analyses: g.analyses, radar: g.radar };
           const p = phById.get(s.id);
           return { ...base, status: p?.status ?? 'loading', statusText: p?.statusText ?? 'Waiting for data.', brief: null, scouts: [], analyses: [] };
         }),
       };
       st.log = [...entries, ...st.log].slice(0, LOG_MAX);
+      st.passed = notePassed(st.passed ?? [], res.groups, st.account, now);
       st.settings = stateRef.current.settings;
       commit(st);
       setPrices((p) => ({ ...p, ...live }));

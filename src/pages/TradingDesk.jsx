@@ -9,6 +9,7 @@ import PipelineStrip from '../desk/ui/PipelineStrip';
 import BriefingPanel from '../desk/ui/BriefingPanel';
 import ScoutBoard from '../desk/ui/ScoutBoard';
 import AnalystReports from '../desk/ui/AnalystReports';
+import RadarPanel from '../desk/ui/RadarPanel';
 import DeskGuide from '../desk/ui/DeskGuide';
 
 const SECTIONS = { briefing: 'desk-briefing', scout: 'desk-scout', analyst: 'desk-analyst' };
@@ -45,7 +46,7 @@ function todaysCall(last, savedCount, holding) {
   }
   const saved = savedCount === 0 ? '' : savedCount === 1 ? ' 1 chart is saved for later.' : ` ${savedCount} charts are saved for later.`;
   const plan = holding ? 'Opening nothing new' : 'Staying in cash';
-  return { text: `No trade today. ${parts.join(' ')}${saved} ${plan} is the plan working — the desk only acts on a real setup.` };
+  return { text: `No trade today. ${parts.join(' ')}${saved} ${plan} is the plan working — the desk only acts on a setup that has held up in testing. The Opportunity radar below shows what is cheap or strong right now and tracks what happened to the bargains it passed on.` };
 }
 
 function CallBanner({ call, time, auto }) {
@@ -154,6 +155,7 @@ export default function TradingDesk() {
         <section id={SECTIONS.briefing} className="scroll-mt-36 lg:scroll-mt-20"><BriefingPanel /></section>
         <section id={SECTIONS.scout} className="scroll-mt-36 lg:scroll-mt-20"><ScoutBoard /></section>
         <section id={SECTIONS.analyst} className="scroll-mt-36 lg:scroll-mt-20"><AnalystReports /></section>
+        <section id="desk-radar" className="scroll-mt-36 lg:scroll-mt-20"><RadarPanel /></section>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           <Activity log={state.log ?? []} />
