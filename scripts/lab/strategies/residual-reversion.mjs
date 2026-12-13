@@ -74,18 +74,21 @@ function ouFit(candles, bench, window) {
 
 export default {
   name: 'residual-reversion',
+  // Defaults = the variant chosen on IN-SAMPLE results (V1, Avellaneda & Lee as published).
+  // Lab result: +14.7% in-sample (PF 2.2) but -7.4% out-of-sample (PF 0.5); ~90% of the
+  // in-sample gross P&L was BTC beta during the holds. Verdict: drop. See the bottom note.
   params: {
-    model: 'z',        // 'ou' (Avellaneda-Lee s-score) or 'z' (cumulative-residual z-score)
+    model: 'ou',       // 'ou' (Avellaneda-Lee s-score) or 'z' (cumulative-residual z-score)
     window: 60,        // days in the rolling beta regression
     cum: 10,           // 'z': days of residual summed
     zWindow: 120,      // 'z': history for the z-score
     maxTau: 30,        // 'ou': max mean-reversion time in days
-    entry: -2,         // buy when score <= entry
-    exitScore: 0,      // sell (next open) when score >= exitScore
-    turnUp: 1,         // 1: today's residual must be positive (the slide has paused)
-    btcRet3Min: -5,    // BTC's 3-day return must be above this (%) — not in free fall
+    entry: -1.25,      // buy when score <= entry
+    exitScore: -0.5,   // sell (next open) when score >= exitScore
+    turnUp: 0,         // 1: today's residual must be positive (the slide has paused)
+    btcRet3Min: -100,  // BTC's 3-day return must be above this (%); -100 = off
     stopAtr: 3,        // stop = signal close - stopAtr * ATR14
-    maxHold: 10,       // time stop in days
+    maxHold: 30,       // time stop in days
     limitEntry: 1,     // 1: limit buy at the signal close (maker fee); 0: market at next open
   },
 
@@ -146,3 +149,11 @@ export default {
     return sc != null && sc >= this.params.exitScore ? 'Residual normalised' : null;
   },
 };
+
+// Variants tried (all: 3 ATR stop, limit entry at the signal close, BTC never traded):
+//   V1 --set model=ou --set entry=-1.25 --set exitScore=-0.5 --set turnUp=0 --set btcRet3Min=-100 --set maxHold=30   (defaults)
+//   V2 --set model=z  --set entry=-2    --set exitScore=0    --set turnUp=0 --set btcRet3Min=-100 --set maxHold=10
+//   V3 --set model=z  --set entry=-2    --set exitScore=0    --set turnUp=1 --set btcRet3Min=-5   --set maxHold=10
+//   V4 --set model=ou --set entry=-1.25 --set exitScore=-0.5 --set turnUp=1 --set btcRet3Min=-5   --set maxHold=30
+// None is profitable out-of-sample with PF > 1.2 and enough trades; the residual edge that
+// does show up (V2) is smaller than the ~1.5% round-trip cost.
