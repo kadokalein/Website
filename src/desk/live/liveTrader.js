@@ -424,6 +424,8 @@ function sizeEntry(p, acct) {
   const asset = p.asset ?? 'crypto';
   if (asset === 'stock' && !latestMarketOpen) return { skip: 'the stock market is closed' };
   const price = latestPrices[p.sym] ?? p.entry;
+  // Dip buys fill on paper at their limit; if the price has since bounced, do not chase it live.
+  if (price > p.entry * (1 + MAX_ENTRY_DRIFT)) return { skip: `price ${px(price)} is more than ${(MAX_ENTRY_DRIFT * 100).toFixed(0)}% above the desk's entry ${px(p.entry)} — not chasing` };
   const stopPct = (price - p.stop) / price;
   if (!(stopPct > 0)) return { skip: 'price is already at or below the stop' };
   const costs = asset === 'crypto' ? CRYPTO_ROUND_TRIP + SLIPPAGE : SLIPPAGE;

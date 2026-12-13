@@ -9,9 +9,22 @@
 const ETFS = new Set(['SPY', 'QQQ', 'USO', 'XLV', 'SMH', 'XLE', 'XLU', 'XLK']);
 export default {
   name: 'stock-dips',
-  params: { mode: 'both', rsiMax: 10, stopAtr: 3, maxHold: 10, riskMult: 0.5, ibsMax: 1 },
+  params: { mode: 'trend', rsiMax: 10, stopAtr: 3, maxHold: 10, riskMult: 0.5, ibsMax: 1, market: 0, rsMin: 0, limitPct: 0 },
+  // market 1: only while SPY closes above its 200-day average. rsMin: only stocks whose 60-day
+  // return ranks at or above this percentile among the stocks followed. limitPct: buy with a
+  // limit this % under the signal close (fills only if the next day trades down to it).
   signals(ctx) {
     const P = this.params, out = [];
+    if (P.market) {
+      const ks = ctx.idx.SPY?.get(ctx.t);
+      const S = ctx.ind.SPY;
+      if (ks == null || S.sma[200][ks] == null || S.close[ks] <= S.sma[200][ks]) return out;
+    }
+    let rank = null;
+    if (P.rsMin) {
+      const rows = ctx.syms.filter((s) => !ETFS.has(s)).map((s) => { const k = ctx.at(s); return [s, k == null ? null : ctx.ind[s].ret60[k]]; }).filter(([, v]) => v != null).sort((a, b) => a[1] - b[1]);
+      rank = Object.fromEntries(rows.map(([s], i) => [s, (i / Math.max(1, rows.length - 1)) * 100]));
+    }
     for (const s of ctx.syms) {
       if (ETFS.has(s)) continue;
       const k = ctx.at(s); if (k == null) continue;
@@ -22,7 +35,9 @@ export default {
       if (P.mode === 'trend' && !up) continue;
       const mult = up ? 1 : P.riskMult;
       if (P.mode === 'any' && up) continue;
-      out.push({ sym: s, score: -I.rsi2[k] + (up ? 50 : 0), stop: I.close[k] - P.stopAtr * I.atr14[k], maxHoldDays: P.maxHold, riskMult: mult, setup: up ? 'Dip in uptrend' : 'Dip in downtrend' });
+      if (rank && !(rank[s] >= P.rsMin)) continue;
+      const limit = P.limitPct ? I.close[k] * (1 - P.limitPct / 100) : undefined;
+      out.push({ sym: s, score: -I.rsi2[k] + (up ? 50 : 0) + (rank ? rank[s] / 10 : 0), stop: I.close[k] - P.stopAtr * I.atr14[k], limit, maxHoldDays: P.maxHold, riskMult: mult, setup: up ? 'Dip in uptrend' : 'Dip in downtrend' });
     }
     return out;
   },

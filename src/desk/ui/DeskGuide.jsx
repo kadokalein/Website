@@ -10,10 +10,12 @@ const AGENTS = [
 ];
 
 const STOCK_RULES = [
-  'The S&P 500 must be above a rising 200-day average, and the sector ETF must be trending up and beating the S&P 500.',
+  'Two setups. Breakouts: the S&P 500 must be above a rising 200-day average, and the sector ETF must be trending up and beating the S&P 500.',
   'Only leaders: above their 50/150/200-day averages, within 15% of the 52-week high, and in the top 30% for relative strength.',
   'Buy the close at a new 52-week high or above a 10-week base, at most 5% (and 1 daily range) above the line.',
   'Stop 2 daily ranges below entry, never more than 8%; it moves to breakeven once the trade is up by its risk, then trails.',
+  'Dips in uptrends (any market): a stock still above its 200-day average whose 2-day RSI falls to 10 or less is bought with a limit order 1% under that close, good for the next session only. It is sold when it closes back above its 5-day average, at a stop 3 daily ranges under the signal, or after two weeks.',
+  'Buying dips in stocks that are below their 200-day average had no edge in testing, so the desk does not.',
   'No commission on Coinbase stocks. Pharma positions are half size because FDA news can gap them.',
 ];
 
@@ -25,34 +27,63 @@ const RULES = [
   'Crypto trades must be big enough that Coinbase\'s roughly 1.8% round-trip fees are a small part of the risk.',
 ];
 
-const HEADLINE_FIGURES = [
-  ['Total result', '+26.4%', 'text-green-400'],
-  ['Worst drop', '-11.7%', 'text-red-400'],
-  ['Trades', '34', 'text-white'],
-  ['Winners', '44%', 'text-white'],
-];
-
-const BY_YEAR = [
-  ['Late 2023', '+22.7%'],
-  ['2024', '+3.5%'],
-  ['2025', '-3.5%'],
-  ['2026', '+3.2%'],
+// Backtests through the desk's own code (scripts/desk-backtest.mjs, scripts/desk-backtest-stocks.mjs).
+const RECORDS = [
+  {
+    title: 'Stocks: breakouts + dips in uptrends',
+    note: 'Daily prices for the desk\'s ~70 stocks and sector funds, Jan 2017 – Dec 2026, through the desk\'s own code with its position limits. The dip rule was chosen on 2017–2021 and judged on 2022–2026.',
+    figures: [['Total result', '+111.9%', 'text-green-400'], ['2022–2026 (test)', '+23.6%', 'text-green-400'], ['Worst drop', '-10.8%', 'text-red-400'], ['Trades', '855 (57% won)', 'text-white']],
+    years: [['2017', '+7.7%'], ['2018', '-1.4%'], ['2019', '+15.6%'], ['2020', '+15.1%'], ['2021', '+19.4%'], ['2022', '+4.6%'], ['2023', '+9.8%'], ['2024', '+9.3%'], ['2025', '-5.6%'], ['2026', '+7.7%']],
+  },
+  {
+    title: 'Crypto: breakouts while Bitcoin is in an uptrend',
+    note: 'Daily Coinbase candles for 28 coins, Jul 2021 – Dec 2026, fees and slippage included.',
+    figures: [['Total result', '+8.5%', 'text-green-400'], ['Worst drop', '-12.1%', 'text-red-400'], ['Trades', '63 (33% won)', 'text-white'], ['2022 crash', 'no trades', 'text-white']],
+    years: [['2021 (Jul–)', '-1.9%'], ['2022', '+0.0%'], ['2023', '+18.9%'], ['2024', '-1.1%'], ['2025', '-5.5%'], ['2026', '-0.4%']],
+  },
 ];
 
 const CAVEATS = [
-  'Most of the gain came from a handful of big trends in 2023-24.',
-  '2025 was a losing year.',
-  'The desk sat in cash on most days.',
-  'Stock rules have not been backtested yet — they run on the paper account first.',
+  'Holding an S&P 500 fund made +263% over the same 10 years: the stock desk aims for steadier results with much smaller drops, not to beat the index.',
+  'The stock list is today\'s companies, which flatters any backtest a little (stocks that later failed are missing).',
+  'The dip edge has weakened in recent years (2025 lost 5.6%) — it was strongest before 2022.',
+  'For crypto, seven ways of buying the dip (oversold bounces, selling climaxes, support bounces, "cheap vs the 200-day average", coins that fell more than Bitcoin, strength in weak markets, statistical cycle timing) all lost money after Coinbase fees in 2025–2026. Holding Bitcoin lost 42% over that time; the desk stayed near flat.',
   'A backtest is not a promise. It describes the past, not what happens next.',
 ];
+
+function TrackRecord({ record }) {
+  return (
+    <div className="space-y-2">
+      <div>
+        <div className="text-xs font-semibold text-white">{record.title}</div>
+        <p className="text-[11px] text-[#8b949e] leading-relaxed">{record.note}</p>
+      </div>
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {record.figures.map(([label, value, tone]) => (
+          <div key={label} className="rounded-md bg-[#161b22] border border-[#30363d] px-2 py-1.5">
+            <dt className="text-[10px] text-[#484f58] uppercase tracking-wider">{label}</dt>
+            <dd className={`text-sm font-mono font-bold ${tone}`}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="grid grid-cols-2 sm:grid-cols-5 gap-x-3 gap-y-1">
+        {record.years.map(([year, value]) => (
+          <div key={year} className="flex items-baseline justify-between gap-2 text-xs">
+            <dt className="text-[#8b949e]">{year}</dt>
+            <dd className={`font-mono ${value.startsWith('-') ? 'text-red-400' : value.startsWith('+0.0') ? 'text-[#8b949e]' : 'text-green-400'}`}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 export default function DeskGuide() {
   return (
     <Card className="p-4 space-y-4">
       <div>
         <h2 className="text-sm font-semibold text-white">How the desk decides</h2>
-        <p className="text-xs text-[#8b949e] mt-0.5">Three agents, each handing its conclusion to the next, across crypto and six stock sectors. Trades are rare — a few a month — and most days the right call is no trade.</p>
+        <p className="text-xs text-[#8b949e] mt-0.5">Three agents, each handing its conclusion to the next, across crypto and six stock sectors. Crypto trades are rare and wait for Bitcoin&apos;s uptrend; stock dip buys come a couple of times a week.</p>
       </div>
 
       <ol className="space-y-2.5">
@@ -89,36 +120,9 @@ export default function DeskGuide() {
       </div>
 
       <div className="rounded-lg border border-[#30363d] bg-[#1c2128] p-3 space-y-3">
-        <div>
-          <SectionLabel className="mb-1">Track record (backtest)</SectionLabel>
-          <p className="text-xs text-[#8b949e] leading-relaxed">
-            Crypto rules, tested on daily Coinbase candles for 9 major coins from Sep 2023 to Nov 2026, with fees and slippage included.
-          </p>
-        </div>
-
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {HEADLINE_FIGURES.map(([label, value, tone]) => (
-            <div key={label} className="rounded-md bg-[#161b22] border border-[#30363d] px-2 py-1.5">
-              <dt className="text-[10px] text-[#484f58] uppercase tracking-wider">{label}</dt>
-              <dd className={`text-sm font-mono font-bold ${tone}`}>{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-[11px] text-[#8b949e] leading-relaxed">
-          Worst drop is the largest peak-to-trough fall along the way. Winners were about 2.6 times the size of losers, which is why 44% winners was enough.
-        </p>
-
-        <div>
-          <div className="text-[10px] text-[#484f58] uppercase tracking-wider mb-1">By year</div>
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1">
-            {BY_YEAR.map(([year, value]) => (
-              <div key={year} className="flex items-baseline justify-between gap-2 text-xs">
-                <dt className="text-[#8b949e]">{year}</dt>
-                <dd className={`font-mono ${value.startsWith('-') ? 'text-red-400' : 'text-green-400'}`}>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        <SectionLabel className="mb-1">Track record (backtests)</SectionLabel>
+        {RECORDS.map((r) => <TrackRecord key={r.title} record={r} />)}
+        <p className="text-[11px] text-[#8b949e] leading-relaxed">Worst drop is the largest peak-to-trough fall along the way.</p>
 
         <ul className="space-y-1 border-t border-[#30363d] pt-2.5">
           {CAVEATS.map((c) => (

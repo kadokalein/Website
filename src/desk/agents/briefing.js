@@ -96,9 +96,9 @@ export const HEADLINE_RISK_TONE = 35;
 //   news       — newsTone(...) or null
 //   balance    — { paper: { equity, cash }, coinbase: fetchCoinbaseBalance() result or null }
 //   shortsEnabled — whether the paper account may short at all (off by default)
-export function buildBriefing({ regime, breadth = null, fearGreed = null, news = null, balance = null, shortsEnabled = false, now }) {
+export function buildBriefing({ regime, breadth = null, fearGreed = null, news = null, balance = null, shortsEnabled = false, correctionLongs = false, now }) {
   const notes = [];
-  let allowLong = regime.phase === 'bull';
+  let allowLong = regime.phase === 'bull' || (correctionLongs && regime.phase === 'correction');
   let allowShort = regime.phase === 'bear' && shortsEnabled;
 
   if (regime.phase === 'unknown') {
@@ -106,7 +106,9 @@ export function buildBriefing({ regime, breadth = null, fearGreed = null, news =
   } else {
     const where = `Bitcoin is ${Math.abs(regime.distAnchorPct).toFixed(1)}% ${regime.phase === 'bull' ? 'above' : 'below'} its ${regime.anchorLabel}`;
     if (regime.phase === 'bull') notes.push(`${where}: uptrend regime — breakout longs are allowed.`);
-    else if (regime.phase === 'correction') notes.push(`${where}, which is still rising: the uptrend is damaged but not reversed — standing aside.`);
+    else if (regime.phase === 'correction') notes.push(correctionLongs
+      ? `${where}, which is still rising: a dip inside an uptrend — breakouts are allowed.`
+      : `${where}, which is still rising: the uptrend is damaged but not reversed — standing aside.`);
     else notes.push(`${where}, which is falling: downtrend regime — buying is blocked. In tests on 2025–2026, every way of buying the dip tried here (oversold bounces, selling climaxes, support bounces, "cheap vs the 200-day average", coins that fell more than Bitcoin) lost money after fees in this kind of market.`);
   }
   if (regime.phase === 'bull' && regime.momentum === 'down') notes.push('Short-term Bitcoin momentum is down inside the larger uptrend — expect pullbacks.');

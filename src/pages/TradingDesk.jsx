@@ -22,8 +22,10 @@ function todaysCall(last, savedCount, holding) {
   const groups = last.groups.filter((g) => g.status !== 'disabled');
   const approved = groups.flatMap((g) => (g.analyses ?? []).filter((a) => a.decision === 'BUY' || a.decision === 'SHORT').map((a) => ({ ...a, sectorLabel: g.label })));
   if (approved.length > 0) return { approved };
-  const rejected = groups.reduce((n, g) => n + (g.analyses ?? []).length, 0);
-  if (rejected > 0) return { text: `Candidates were found (${rejected}) but none passed the Analyst's must-pass checks.` };
+  const all = groups.flatMap((g) => g.analyses ?? []);
+  const waiting = all.filter((a) => a.waiting);
+  if (waiting.length > 0) return { text: `${waiting.length} dip buy${waiting.length === 1 ? ' is' : 's are'} waiting for ${waiting.length === 1 ? 'its' : 'their'} price (${waiting.slice(0, 5).map((a) => a.sym).join(', ')}${waiting.length > 5 ? '…' : ''}): each is a limit order for this session only, bought if the stock trades down to it.` };
+  if (all.length > 0) return { text: `Candidates were found (${all.length}) but none passed the Analyst's must-pass checks.` };
 
   const parts = [];
   const crypto = groups.find((g) => g.id === 'crypto');
@@ -36,9 +38,12 @@ function todaysCall(last, savedCount, holding) {
   const readyStocks = stocks.filter((g) => g.status === 'ok' && g.brief);
   if (readyStocks.length) {
     const allowed = readyStocks.filter((g) => g.brief.allowLong);
+    const dipsOnly = readyStocks.filter((g) => !g.brief.allowLong && g.brief.dipAllowed);
     parts.push(allowed.length
-      ? `Stocks: ${allowed.length} of ${readyStocks.length} sectors allow buying (${allowed.map((g) => g.label).join(', ')}), but no stock has closed through its line.`
-      : `Stocks: none of ${readyStocks.length} sectors allows buying right now.`);
+      ? `Stocks: ${allowed.length} of ${readyStocks.length} sectors allow breakouts (${allowed.map((g) => g.label).join(', ')}), but no stock has closed through its line or pulled back to a dip buy.`
+      : dipsOnly.length
+        ? `Stocks: breakouts are paused in every sector; the desk is watching for sharp pullbacks in stocks still above their 200-day average, and none has reached its buy price.`
+        : `Stocks: none of ${readyStocks.length} sectors allows buying right now.`);
   } else if (stocks.some((g) => g.status === 'no-key')) {
     parts.push('Stocks: waiting for your Twelve Data key.');
   } else if (stocks.some((g) => g.status === 'loading')) {

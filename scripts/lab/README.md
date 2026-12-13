@@ -35,5 +35,40 @@ Out-of-sample is the 2025-06 → 2026-11 bear market. Over it BTC buy-and-hold l
 
 - **What it means:** on daily crypto charts, buying weakness during a bear market lost money after Coinbase's fees in every form tested. The bounces are real but smaller than the costs, and "cheap" kept getting cheaper.
 - **Is the desk's caution justified?** In this data, yes. The desk stayed near flat while holding lost about 40%.
-- **Lead to re-test on more data:** 20-day breakouts while BTC is below a *rising* 200-day average (a correction inside a bull market, not a bear). About 10 trades so far, PF 5.8, found after the fact.
-- **Not yet tested: stocks.** Coinbase charges no commission on stocks, so small rebounds that fees eat in crypto can pay there. `stock-dips.mjs` is ready (RSI(2) dips inside uptrends, plus dips in falling stocks at half size); it needs the downloaded stock history.
+
+## Follow-up on the full download (scripts/lab/fetch-data.mjs)
+
+**Crypto, 28 coins, Jul 2021 → Dec 2026** (adds the 2022 crash). Run with `node scripts/desk-backtest.mjs scripts/lab/data/crypto`.
+
+- **Current desk:** +8.5% overall, worst drop 12.1%, 63 trades.
+  - No trades in 2022, while BTC fell about 64%.
+  - +18.9% in 2023; −1.1% in 2024, −5.5% in 2025, −0.4% in 2026.
+- **Breakouts also allowed while BTC is below a *rising* 200-day average** (`--set correctionLongs=1`): +9.3% overall, worst drop 10.1%.
+  - It lost in 2022 (−1.5%) and 2025 (−3.8%).
+  - Not enough to switch on: it is left off (`DESK_CONFIG.correctionLongs`).
+
+**Stocks, 77 symbols, Jan 2016 → Dec 2026.** Coinbase charges no commission on stocks. The split is in-sample 2017–2021 and out-of-sample 2022–2026.
+
+Lab test of `stock-dips.mjs`: buy when the 2-day RSI is 10 or less; exit on a close above the 5-day average, at a 3-ATR stop, or after 10 days.
+
+| Variant | In-sample | Out-of-sample |
+|---|---|---|
+| Uptrend only (above 200-day average) | +67.3%, Sharpe 1.4 | +17.5%, PF 1.1 |
+| …plus S&P 500 above its 200-day average | +61.3%, Sharpe 1.3 | +17.4% |
+| …plus IBS < 0.25 | +34.9%, Sharpe 0.9 | −1.6% |
+| …plus top-30% relative strength | +40.8%, Sharpe 1.2 | +48.2%, PF 1.5 (not chosen: ranked lower in-sample) |
+| **…limit 1% under the close (chosen in-sample)** | **+69.3%, Sharpe 1.5** | **+30.8%, PF 1.3, worst drop 9.5%** |
+| Dips in any trend, or in falling stocks only | about break-even | about break-even — no edge |
+
+Through the real desk pipeline (`node scripts/desk-backtest-stocks.mjs`, desk limits: 3 positions, 2 per sector, 2 new trades a day):
+
+| | Total 2017–2026 | Out-of-sample 2022–2026 | Worst drop | Trades |
+|---|---|---|---|---|
+| Breakouts only (previous rules) | +18.6% | +1.3%, PF 1.00 | 17.2% | 251 |
+| Breakouts + dips in uptrends (current rules) | +111.9% | +23.6%, PF 1.18 | 10.8% | 855 |
+| SPY buy-and-hold, same dates | +262.9% | | | |
+
+Caveats:
+- **Survivorship:** the stock list is today's companies.
+- **Fading edge:** it is weaker since 2022 (2025: −5.6%).
+- **The index won over the decade:** holding SPY beat everything here; the desk's advantage is much smaller drawdowns.

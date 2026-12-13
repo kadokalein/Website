@@ -21,7 +21,7 @@ import { runLiveCycle } from './live/liveTrader';
 import { loadLive } from './live/liveStore';
 import { closedOnly, readChart } from './chart/read';
 import { atrSeries, last } from './chart/ta';
-import { rsScore } from './agents/stocks';
+import { rsScore, dipCandidateRsi } from './agents/stocks';
 import { runDesk, DESK_CONFIG } from './pipeline';
 import { SECTORS, STOCK_SECTORS, MARKET_BENCHMARK, EXTRA_GAUGES, stockSymbols } from './universe';
 import { newAccount, stepPosition, closePosition, summarize, STOCK_FEES } from './engine/account';
@@ -34,6 +34,7 @@ const STOCK_MIN_BARS = 200;       // the stock rules need a 200-day average
 const MAX_STOCK_QUOTES = 6;       // live stock prices per run (Twelve Data free plan budget)
 const STOCK_SET = new Set(stockSymbols());
 const signalled = new Set(); // signal alerts already sent this session (one per symbol per day)
+let dipRotation = 0;          // which dip candidates get this run's spare live quotes
 
 const DeskContext = createContext(null);
 
@@ -244,7 +245,23 @@ export function DeskProvider({ children }) {
             const prevHigh = Math.max(...c.slice(-51, -1).map((b) => b.high));
             if (c[c.length - 1].close > prevHigh) candidates.push(sym);
           }
-          const quoteSyms = [...new Set([...heldStock, ...liveStock, ...candidates])].slice(0, MAX_STOCK_QUOTES);
+          // Dip candidates need a live quote to know whether their limit buy was reached. The
+          // quote carries the session's low, so checking each one once in a while is enough
+          // (a resting limit order fills whenever the price touches it): most oversold first,
+          // the rest rotated through the spare quotes run by run.
+          const dipList = [];
+          for (const s of enabledStock) for (const sym of s.symbols) { const r = dipCandidateRsi(daily[sym]); if (r != null) dipList.push([sym, r]); }
+          dipList.sort((a, b) => a[1] - b[1]);
+          const top = dipList.slice(0, 2).map(([sym]) => sym);
+          const rest = dipList.slice(2).map(([sym]) => sym);
+          const off = rest.length ? dipRotation++ % rest.length : 0;
+          const dips = [...top, ...rest.slice(off), ...rest.slice(0, off)];
+          // Held positions first, then breakouts and dips taking turns, so neither crowds out the other.
+          const quoteSyms = [...new Set([...heldStock, ...liveStock])];
+          for (let i = 0; quoteSyms.length < MAX_STOCK_QUOTES && (i < candidates.length || i < dips.length); i++) {
+            for (const sym of [candidates[i], dips[i]]) if (sym && !quoteSyms.includes(sym) && quoteSyms.length < MAX_STOCK_QUOTES) quoteSyms.push(sym);
+          }
+          quoteSyms.splice(MAX_STOCK_QUOTES);
           if (mkt.open && quoteSyms.length) {
             step('analyst', `Getting live prices for ${quoteSyms.length} stock${quoteSyms.length === 1 ? '' : 's'}`);
             const q = await getStockQuotes(quoteSyms).catch(() => ({ quotes: {} }));
@@ -322,7 +339,8 @@ export function DeskProvider({ children }) {
       step('analyst', 'Agents are reviewing every sector');
       const res = runDesk({
         now, account: st.account, groups, watch: st.watch, livePrices: live, holds,
-        external: { fearGreed: st.external.fearGreed, coinbase: st.external.coinbase },
+        // sessionLow: today's low from live stock quotes, for limit (dip) buys — see analyzeDip.
+        external: { fearGreed: st.external.fearGreed, coinbase: st.external.coinbase, sessionLow: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.low > 0).map(([s, q]) => [s, q.low])) : {} },
         config: { ...DESK_CONFIG, allowShorts: !!settings.shorts, execute: !!settings.auto, requireLivePrice: true },
       });
 

@@ -55,12 +55,13 @@ export default function PipelineStrip({ targets = {} }) {
     return {
       ready: ready.length,
       sectors: groups.length,
-      allowed: ready.filter((g) => g.brief.allowLong).length,
+      allowed: ready.filter((g) => g.brief.allowLong || g.brief.dipAllowed).length,
       open: scouts.filter((s) => s.verdict === 'OPEN').length,
       checked: scouts.length,
       saved: Object.values(state.watch ?? {}).reduce((n, w) => n + Object.keys(w ?? {}).length, 0),
       approved: analyses.filter((a) => a.decision !== 'REJECT').length,
-      rejected: analyses.filter((a) => a.decision === 'REJECT').length,
+      rejected: analyses.filter((a) => a.decision === 'REJECT' && !a.waiting).length,
+      waiting: analyses.filter((a) => a.waiting).length,
       positions: Object.keys(state.account?.positions ?? {}).length,
     };
   }, [last, state.watch, state.account]);
@@ -79,8 +80,8 @@ export default function PipelineStrip({ targets = {} }) {
     },
     {
       key: 'analyst', num: 3, title: 'Analyst',
-      body: !last ? waiting : view.approved + view.rejected === 0 ? 'No candidates today' : (
-        <><span className="font-mono text-white">{view.approved}</span> approved · <span className="font-mono text-white">{view.rejected}</span> rejected</>
+      body: !last ? waiting : view.approved + view.rejected + view.waiting === 0 ? 'No candidates today' : (
+        <><span className="font-mono text-white">{view.approved}</span> approved · {view.waiting > 0 && <><span className="font-mono text-white">{view.waiting}</span> waiting for price · </>}<span className="font-mono text-white">{view.rejected}</span> rejected</>
       ),
     },
   ];

@@ -22,6 +22,7 @@ export const DESK_CONFIG = {
   risk: DEFAULT_RISK,
   analyst: ANALYST_DEFAULTS,
   allowShorts: false,         // shorts lost money in backtests and Coinbase spot cannot short; paper-only opt-in
+  correctionLongs: false,     // crypto breakouts also while BTC is below a still-RISING 200-day average
   execute: true,              // false = advisory: analyse and manage exits, but open nothing
 };
 
@@ -37,6 +38,7 @@ const CRYPTO_RULES = {
       news: group.headlines ? newsTone(group.headlines, now) : null,
       balance,
       shortsEnabled: !!config.allowShorts,
+      correctionLongs: !!config.correctionLongs,
       now,
     });
   },
@@ -138,7 +140,7 @@ export function analyzeGroup({ now, group, account, watch = {}, external = {}, l
   const analyses = [];
   for (const s of scouts) {
     if (s.verdict !== 'OPEN' || s.held) continue;
-    const a = rules.analyze({ sym: s.sym, read: reads[s.sym], brief, candidate: s, reads, livePrice: priceOf(s.sym), group, config });
+    const a = rules.analyze({ sym: s.sym, read: reads[s.sym], brief, candidate: s, reads, livePrice: priceOf(s.sym), group, config, external });
     a.fromWatch = !!watch[s.sym];
     a.sector = group.id;
     a.asset = group.kind;

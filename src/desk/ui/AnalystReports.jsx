@@ -85,7 +85,7 @@ function Plan({ analysis }) {
   const long = (plan.dir ?? analysis.dir) > 0;
   return (
     <div className="rounded-lg border border-[#30363d] bg-[#1c2128] p-3">
-      <SectionLabel className="mb-2">{decision === 'REJECT' ? 'Plan — not taken' : 'Plan'}</SectionLabel>
+      <SectionLabel className="mb-2">{analysis.waiting ? 'Plan — limit order waiting' : decision === 'REJECT' ? 'Plan — not taken' : 'Plan'}</SectionLabel>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-3">
         <Cell label="Entry" value={fmtPrice(plan.entry)} />
         <Cell
@@ -118,7 +118,7 @@ function Report({ analysis, chartOpen, onToggleChart }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-semibold text-white">{sym}</span>
             {meta.name !== sym && <span className="text-xs text-[#8b949e]">{meta.name}</span>}
-            <Badge tone={d.tone}>{decision}</Badge>
+            <Badge tone={analysis.waiting ? 'yellow' : d.tone}>{analysis.waiting ? 'WAITING' : decision}</Badge>
             {analysis.sectorLabel && <Badge>{analysis.sectorLabel}</Badge>}
             {analysis.setupLabel && <Badge tone="blue">{analysis.setupLabel}</Badge>}
             {analysis.fromWatch && <Badge tone="yellow" title="This coin was on the Scout's saved-for-later list before it triggered">from saved list</Badge>}
@@ -214,6 +214,7 @@ export default function AnalystReports() {
     .sort((a, b) => (a.decision === 'REJECT') - (b.decision === 'REJECT') || (b.rank ?? 0) - (a.rank ?? 0));
   const positions = Object.values(state.account?.positions ?? {}).sort((a, b) => (a.entryTime ?? 0) - (b.entryTime ?? 0));
   const approved = analyses.filter((a) => a.decision !== 'REJECT').length;
+  const waitingN = analyses.filter((a) => a.waiting).length;
   const nothing = analyses.length === 0 && positions.length === 0;
 
   return (
@@ -222,7 +223,8 @@ export default function AnalystReports() {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold text-white">Agent 3 · Analyst</h2>
           {last && <Badge tone={approved ? 'green' : 'grey'}>{approved} approved</Badge>}
-          {last && analyses.length - approved > 0 && <Badge>{analyses.length - approved} rejected</Badge>}
+          {last && waitingN > 0 && <Badge tone="yellow">{waitingN} waiting for price</Badge>}
+          {last && analyses.length - approved - waitingN > 0 && <Badge>{analyses.length - approved - waitingN} rejected</Badge>}
           {positions.length > 0 && <Badge tone="blue">{positions.length} open position{positions.length === 1 ? '' : 's'}</Badge>}
         </div>
         <p className="text-xs text-[#8b949e] mt-1.5 leading-relaxed">{EXPLAIN}</p>

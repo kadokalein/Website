@@ -4,6 +4,7 @@
 export function groupTone(g) {
   if (!g || g.status !== 'ok' || !g.brief) return 'grey';
   if (g.brief.allowLong) return 'green';
+  if (g.brief.dipAllowed) return 'yellow';
   return g.brief.stance === 'Risk-off' ? 'red' : 'yellow';
 }
 
