@@ -48,6 +48,41 @@ const CRYPTO_RULES = {
 
 export const RULES = { crypto: CRYPTO_RULES, stock: STOCK_RULES };
 
+const DAY = 86_400_000;
+
+// Reference lines a mean-reversion exit can aim for, from the latest closed daily bar.
+const MEAN_REFS = {
+  sma5: { label: '5-day average', of: (d) => d.sma5 },
+  sma20: { label: '20-day average', of: (d) => d.sma20 },
+  reg20: { label: '20-day regression line', of: (d) => d.reg20Mid },
+  ema20: { label: '20-day EMA', of: (d) => d.ema20 },
+};
+
+// Why an open position should be closed on this daily close, or null. Each position carries
+// the exit plan of the setup that opened it:
+//   { type: 'channel' }                         trend trades: close below the N-day low (default)
+//   { type: 'mean', ref: 'sma5'|'sma20'|… }     dip buys: back at the average they stretched from
+//   { type: 'valuation', mayerExit: 1.1 }       value buys: price back above 1.1× its 200-day average
+//   maxHoldDays (any type)                      time limit, counted in days since the entry signal
+export function exitReason(pos, read) {
+  const d = read.d1;
+  const plan = pos.exitPlan ?? { type: 'channel' };
+  const c = d.bar.close;
+  const held = Math.floor((d.bar.time - (pos.signalBar ?? pos.entryTime)) / DAY);
+  if (plan.type === 'mean') {
+    const ref = MEAN_REFS[plan.ref] ?? MEAN_REFS.sma5;
+    const v = ref.of(d);
+    if (v != null && (pos.dir > 0 ? c >= v : c <= v)) return `Back at its ${ref.label}`;
+  } else if (plan.type === 'valuation') {
+    if (d.mayer != null && d.mayer >= (plan.mayerExit ?? 1.1)) return `Valuation recovered (${d.mayer.toFixed(2)}× its 200-day average)`;
+    if (plan.channelDays && d.exitLowPrev != null && c < d.exitLowPrev && held >= (plan.minHoldDays ?? 0)) return 'Trailing channel exit';
+  } else if (pos.dir > 0 ? c < d.exitLowPrev : c > d.exitHighPrev) {
+    return 'Trailing channel exit';
+  }
+  if (plan.maxHoldDays != null && held >= plan.maxHoldDays) return `Time limit (${plan.maxHoldDays} days)`;
+  return null;
+}
+
 // One sector: Briefing, exits on open positions, Scout, Analyst.
 //   group:      { id, label, kind: 'crypto'|'stock', market: { SYM: { d1, h4? } }, regimeD1?, sectorD1?, headlines?, fees?, analyst? }
 //   livePrices: { SYM: price } where fills happen (fresh prices only when config.requireLivePrice)
@@ -74,12 +109,9 @@ export function analyzeGroup({ now, group, account, watch = {}, external = {}, l
     if (!r || pos.managedBar === r.d1.bar.time || r.d1.bar.time < pos.signalBar) continue;
     if (config.requireLivePrice && livePrices[pos.sym] == null) continue; // no fresh price: decide next run
     pos.managedBar = r.d1.bar.time;
-    pos.meta.exitLevel = pos.dir > 0 ? r.d1.exitLow : r.d1.exitHigh;
-    const c = r.d1.bar.close;
-    const exit = pos.dir > 0 ? c < r.d1.exitLowPrev : c > r.d1.exitHighPrev;
-    if (exit && r.d1.bar.time > pos.signalBar) {
-      closed.push(closePosition(account, pos.sym, priceOf(pos.sym), 'Trailing channel exit', now));
-    }
+    if (!pos.exitPlan || pos.exitPlan.type === 'channel') pos.meta.exitLevel = pos.dir > 0 ? r.d1.exitLow : r.d1.exitHigh;
+    const reason = r.d1.bar.time > pos.signalBar ? exitReason(pos, r) : null;
+    if (reason) closed.push(closePosition(account, pos.sym, priceOf(pos.sym), reason, now));
   }
 
   // ── Agent 2: Scout ────────────────────────────────────────────────────────
@@ -141,13 +173,16 @@ export function executeApprovals({ now, account, results, livePrices = {}, price
     const fees = group.fees ?? config.fees;
     const risk = {
       ...config.risk,
-      riskPerTradePct: config.risk.riskPerTradePct * (group.riskMult ?? 1),
+      // Sector size (e.g. half size for pharma) × the setup's own size (e.g. smaller for dip buys
+      // in a falling market), as set by the Analyst.
+      riskPerTradePct: config.risk.riskPerTradePct * (group.riskMult ?? 1) * (a.riskMult ?? 1),
       maxPositionPct: group.maxPositionPct ?? config.risk.maxPositionPct,
     };
     const sizeUsd = sizeForRisk(equity(account, prices), account.cash, a.plan.entry, a.plan.stop, risk, fees);
     const pos = openPosition(account, {
       sym: a.sym, dir: a.dir, entry: a.plan.entry, stop: a.plan.stop, sizeUsd, asset: group.kind, sector: group.id,
       trailAtr: a.plan.trailAtr ?? null, breakevenR: a.plan.breakevenR ?? null,
+      target: a.plan.target ?? null, exitPlan: a.plan.exitPlan ?? null,
       meta: { setup: a.setupLabel ?? (a.dir > 0 ? 'Breakout' : 'Breakdown'), checklist: a.checklist, summary: a.summary, exitLevel: a.plan.exitLevel, sectorLabel: group.label },
     }, now, fees);
     if (!pos) { a.note = 'Approved but position too small to open'; continue; }

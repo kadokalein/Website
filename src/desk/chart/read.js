@@ -68,6 +68,14 @@ export function readChart(d1, h4 = null, { rangeDays = RANGE_DAYS, exitDays = EX
 
   const ret = (bars) => (n > bars ? (close / closes[n - 1 - bars] - 1) * 100 : null);
 
+  // Mean-reversion and value measures (all from closed bars up to the latest).
+  const sma5 = last(smaSeries(closes, 5));
+  const sma20 = last(smaSeries(closes, 20));
+  const reg20 = regressionChannel(closes, 20);
+  const rsi2 = last(rsiSeries(d1, 2));
+  const rsi14Prev = rsiS[n - 2] ?? null;
+  const volAvgOk = volAvg > 0;
+
   const read = {
     price: close,
     time: bar.time,
@@ -83,7 +91,18 @@ export function readChart(d1, h4 = null, { rangeDays = RANGE_DAYS, exitDays = EX
       pivots, levels, support, resistance, structure,
       shape: classifyShape(support, resistance, 0.15),
       window: w, offset: n - w.length, tol,
-      ret7: ret(7), ret30: ret(30),
+      ret7: ret(7), ret30: ret(30), ret3: ret(3), ret20: ret(20), ret60: ret(60), ret90: ret(90),
+      sma5, sma20, rsi2, rsi14Prev,
+      // Least-squares line through the last 20 closes: where price "should" be, and how far
+      // below it the latest close sits in standard errors (negative = stretched below).
+      reg20Mid: reg20?.fit ?? null, reg20Se: reg20?.se ?? null, reg20Slope: reg20?.slope ?? null,
+      regZ20: reg20 && reg20.se > 0 ? (close - reg20.fit) / reg20.se : null,
+      // Price vs its 200-day average (the "Mayer multiple"): below 1 = under its long-run trend.
+      mayer: sma200 ? close / sma200 : null,
+      drawdown52: high52 > 0 ? (close / high52 - 1) * 100 : null,
+      ibs: bar.high > bar.low ? (close - bar.low) / (bar.high - bar.low) : 0.5,
+      lowerWick: bar.high > bar.low ? (Math.min(bar.open, close) - bar.low) / (bar.high - bar.low) : 0,
+      volRatioOk: volAvgOk,
     },
     h4: null,
   };
@@ -109,6 +128,22 @@ export function readChart(d1, h4 = null, { rangeDays = RANGE_DAYS, exitDays = EX
     };
   }
   return read;
+}
+
+// Least-squares line through the last n values (x = 0..n-1): fitted value at the latest
+// point, slope per bar, standard error of the residuals, R².
+export function regressionChannel(values, n) {
+  if (!values || values.length < n) return null;
+  const ys = values.slice(-n);
+  const sx = (n * (n - 1)) / 2, sxx = ((n - 1) * n * (2 * n - 1)) / 6;
+  let sy = 0, sxy = 0, syy = 0;
+  ys.forEach((y, j) => { sy += y; sxy += j * y; syy += y * y; });
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+  const icpt = (sy - slope * sx) / n;
+  let ssRes = 0;
+  ys.forEach((y, j) => { ssRes += (y - (icpt + slope * j)) ** 2; });
+  const ssTot = syy - (sy * sy) / n;
+  return { fit: icpt + slope * (n - 1), slope, se: Math.sqrt(ssRes / Math.max(1, n - 2)), r2: ssTot > 0 ? 1 - ssRes / ssTot : 0 };
 }
 
 // Keep only candles that have fully closed as of `now` (ms).

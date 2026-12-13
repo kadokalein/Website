@@ -108,6 +108,8 @@ export function openPosition(acct, plan, time, fees = DEFAULT_FEES) {
     entryTime: time, entryFee: fee,
     stop: plan.stop, initialStop: plan.stop, target: plan.target ?? null,
     trailAtr: plan.trailAtr ?? null, breakevenR: plan.breakevenR ?? null, extreme: fill,
+    // How the desk exits on a daily close (src/desk/pipeline.js exitReason); null = trailing channel.
+    exitPlan: plan.exitPlan ?? null,
     lastPrice: fill, meta: plan.meta ?? {},
     asset: plan.asset ?? 'crypto', sector: plan.sector ?? 'crypto', fees,
   };
