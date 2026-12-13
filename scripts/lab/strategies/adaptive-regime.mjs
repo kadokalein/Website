@@ -82,8 +82,8 @@ export function ehlersSineWave(candles, alpha = 0.07) {
 export default {
   name: 'adaptive-regime',
   params: {
-    regime: 'vr',     // 'vr' | 'r2' | 'both'
-    vrMR: 1,          // MR regime when VR(5) < this (1 ⇔ Hurst < 0.5)
+    regime: 'both',   // 'vr' | 'r2' | 'both'
+    vrMR: 0.8,        // MR regime when VR(5) < this (0.8 ≈ 1 s.e. below 1 ⇔ Hurst < 0.43)
     vrTR: 1,          // trend regime when VR(5) ≥ this
     r2TR: 0.5,        // trend regime needs the 50-day line to explain ≥ this share of variance
     angleKnife: 5,    // no MR entries while the 50-day line falls steeper than this (degrees)
@@ -95,7 +95,7 @@ export default {
     trStopAtr: 2,
     trailAtr: 3,
     trend: 1,         // 0 = mean-reversion leg only
-    cycle: 0,         // 1 = Ehlers sine-wave trough timing for MR entries
+    cycle: 1,         // 1 = Ehlers sine-wave trough timing for MR entries
     cycWin: 3,
   },
   prepare(data) {
