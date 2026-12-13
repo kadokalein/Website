@@ -25,6 +25,14 @@
 //          'r2'   MR if R²50 < r2TR;                   trend if R²50 ≥ r2TR and angle50 > 0
 //          'both' MR if VR < vrMR;                     trend if VR ≥ vrTR and R²50 ≥ r2TR and angle50 > 0
 // (the falling-knife guard angle50 ≥ −angleKnife applies to MR in every mode)
+//
+// Lab result (data to 2026-11-22, split 2025-06-01): DROPPED. Defaults are V4, picked on
+// in-sample (regime 'both', VR < 0.8, Ehlers timing on): in-sample +26.5% PF 4.9 on 26
+// trades, out-of-sample −2.3% PF 0.7 on 15. The mean-reversion leg lost in-sample and
+// out-of-sample in every variant; the Ehlers filter's "gain" was deleting most MR trades.
+// In-sample profit came mostly from trend breakouts in the late-2023 rally. Variants:
+//   V1 --set regime=vr --set vrMR=1 --set cycle=0   V2 --set regime=r2 --set cycle=0
+//   V3 --set cycle=0                                 V4 defaults
 
 const RAD = Math.PI / 180;
 

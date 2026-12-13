@@ -33,6 +33,12 @@
 //
 // No look-ahead: everything for day k comes from candles 0..k. Pivots are found on the
 // window ENDING at k, so a swing low is used only once its `pivotR` right-hand bars closed.
+//
+// Result (lab data 2023-09..2026-11, split 2025-06-01): DROPPED. Defaults are the in-sample
+// pick (confirmed bounce + retest bid): in-sample -0.2% PF 1.0, out-of-sample -9.9% PF 0.2
+// on 17 trades. The other three variants (confirmed market entry, anticipatory bid, bid +
+// 200-day filter) also lost in-sample. The 2R-after-fees rule leaves few setups, and bids
+// at the zone fill mostly when price is slicing through it (~1 in 4 stopped the same day).
 
 import { findPivots, findLevels } from '../../../src/desk/chart/lines.js';
 import { DEFAULT_FEES } from '../../../src/desk/engine/account.js';
@@ -44,7 +50,7 @@ export default {
   describe: 'Bounce from strong horizontal support (>=3 touches); stop under the zone, target the next resistance at >=2R after fees',
   params: {
     confirm: 'either',     // 'reversal' | 'divergence' | 'either' | 'both' | 'none'
-    entry: 'market',       // 'market' | 'limit'
+    entry: 'limit',        // 'market' | 'limit'   (defaults = variant V2, the in-sample pick)
     trend: 0,              // 1: only when the coin closed above its 200-day average
     window: 150,           // daily bars used for pivots and zones (desk read.js)
     pivotL: 3, pivotR: 3,  // swing-pivot strength (lines.js default)
