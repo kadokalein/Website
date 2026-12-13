@@ -85,7 +85,7 @@ function Plan({ analysis }) {
   const long = (plan.dir ?? analysis.dir) > 0;
   return (
     <div className="rounded-lg border border-[#30363d] bg-[#1c2128] p-3">
-      <SectionLabel className="mb-2">{decision === 'REJECT' ? 'Plan — not taken' : 'Plan'}</SectionLabel>
+      <SectionLabel className="mb-2">{analysis.waiting ? 'Plan — limit order waiting' : decision === 'REJECT' ? 'Plan — not taken' : 'Plan'}</SectionLabel>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-4 gap-y-3">
         <Cell label="Entry" value={fmtPrice(plan.entry)} />
         <Cell
@@ -95,7 +95,9 @@ function Plan({ analysis }) {
           subTone="text-red-400"
           title="Initial stop and its distance from the entry: 3 daily ATRs"
         />
-        <Cell label="Trailing exit" value={fmtPrice(plan.exitLevel)} title="The level a daily close has to cross to trigger the trailing exit. It moves with the chart." />
+        {plan.exitPlan?.type === 'mean'
+          ? <Cell label="Exit (close above)" value={fmtPrice(plan.exitLevel)} title="Sold when a daily close gets back above the 5-day average (it moves daily), at the stop, or at the time limit." />
+          : <Cell label="Trailing exit" value={fmtPrice(plan.exitLevel)} title="The level a daily close has to cross to trigger the trailing exit. It moves with the chart." />}
         <Cell label="Fees" value={isNum(plan.feesR) ? `${plan.feesR.toFixed(2)}R` : '—'} title={FEES_TIP} />
         {isNum(sizeUsd) && <Cell label="Size" value={fmtUsd(sizeUsd)} title="Paper position size, set so a stop-out costs about 1% of equity" />}
       </div>
@@ -118,7 +120,7 @@ function Report({ analysis, chartOpen, onToggleChart }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-semibold text-white">{sym}</span>
             {meta.name !== sym && <span className="text-xs text-[#8b949e]">{meta.name}</span>}
-            <Badge tone={d.tone}>{decision}</Badge>
+            <Badge tone={analysis.waiting ? 'yellow' : d.tone}>{analysis.waiting ? 'WAITING' : decision}</Badge>
             {analysis.sectorLabel && <Badge>{analysis.sectorLabel}</Badge>}
             {analysis.setupLabel && <Badge tone="blue">{analysis.setupLabel}</Badge>}
             {analysis.fromWatch && <Badge tone="yellow" title="This coin was on the Scout's saved-for-later list before it triggered">from saved list</Badge>}
@@ -192,7 +194,9 @@ function PositionCard({ pos, price, chartOpen, onToggleChart }) {
           title="Before the exit fee. The entry fee has already been paid."
         />
         <Cell label="Stop" value={fmtPrice(pos.stop)} tone="text-red-400" title="A touch of this price closes the position" />
-        <Cell label="Trailing exit" value={fmtPrice(pos.meta?.exitLevel)} title="A daily close through this level closes the position. It moves with the chart." />
+        {pos.exitPlan?.type === 'mean'
+          ? <Cell label="Exit (close above)" value={fmtPrice(pos.meta?.exitLevel)} title="Sold when a daily close gets back above its 5-day average (updated daily), at the stop, or at the time limit." />
+          : <Cell label="Trailing exit" value={fmtPrice(pos.meta?.exitLevel)} title="A daily close through this level closes the position. It moves with the chart." />}
       </div>
 
       <div>
@@ -214,6 +218,7 @@ export default function AnalystReports() {
     .sort((a, b) => (a.decision === 'REJECT') - (b.decision === 'REJECT') || (b.rank ?? 0) - (a.rank ?? 0));
   const positions = Object.values(state.account?.positions ?? {}).sort((a, b) => (a.entryTime ?? 0) - (b.entryTime ?? 0));
   const approved = analyses.filter((a) => a.decision !== 'REJECT').length;
+  const waitingN = analyses.filter((a) => a.waiting).length;
   const nothing = analyses.length === 0 && positions.length === 0;
 
   return (
@@ -222,7 +227,8 @@ export default function AnalystReports() {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold text-white">Agent 3 · Analyst</h2>
           {last && <Badge tone={approved ? 'green' : 'grey'}>{approved} approved</Badge>}
-          {last && analyses.length - approved > 0 && <Badge>{analyses.length - approved} rejected</Badge>}
+          {last && waitingN > 0 && <Badge tone="yellow">{waitingN} waiting for price</Badge>}
+          {last && analyses.length - approved - waitingN > 0 && <Badge>{analyses.length - approved - waitingN} rejected</Badge>}
           {positions.length > 0 && <Badge tone="blue">{positions.length} open position{positions.length === 1 ? '' : 's'}</Badge>}
         </div>
         <p className="text-xs text-[#8b949e] mt-1.5 leading-relaxed">{EXPLAIN}</p>

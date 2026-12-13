@@ -236,7 +236,7 @@ export async function tdQuotes(symbols) {
       price, open: Number(q.open), high: Number(q.high), low: Number(q.low),
       prevClose: Number(q.previous_close), volume: Number(q.volume ?? 0),
       isMarketOpen: q.is_market_open === true,
-      time: ts > 0 ? ts * 1000 : Date.now(),
+      time: ts > 0 ? ts * 1000 : null, // null = unknown age (never treated as today's)
       high52: Number(q.fifty_two_week?.high) || null, low52: Number(q.fifty_two_week?.low) || null,
     };
   }

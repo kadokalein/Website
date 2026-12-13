@@ -16,11 +16,12 @@ import { getStockDaily, refreshStockDaily, getStockQuotes, loadStockChart, stock
 import { usMarketStatus } from './data/usMarket';
 import { loadTdKey, saveTdKey, clearTdKey, tdCheckKey, explainTdError } from '../lib/twelveData';
 import { notify } from '../lib/notify';
+import { pageLink } from '../lib/platform';
 import { runLiveCycle } from './live/liveTrader';
 import { loadLive } from './live/liveStore';
 import { closedOnly, readChart } from './chart/read';
 import { atrSeries, last } from './chart/ta';
-import { rsScore } from './agents/stocks';
+import { rsScore, dipCandidateRsi } from './agents/stocks';
 import { runDesk, DESK_CONFIG } from './pipeline';
 import { SECTORS, STOCK_SECTORS, MARKET_BENCHMARK, EXTRA_GAUGES, stockSymbols } from './universe';
 import { newAccount, stepPosition, closePosition, summarize, STOCK_FEES } from './engine/account';
@@ -33,6 +34,7 @@ const STOCK_MIN_BARS = 200;       // the stock rules need a 200-day average
 const MAX_STOCK_QUOTES = 6;       // live stock prices per run (Twelve Data free plan budget)
 const STOCK_SET = new Set(stockSymbols());
 const signalled = new Set(); // signal alerts already sent this session (one per symbol per day)
+let dipRotation = 0;          // which dip candidates get this run's spare live quotes
 
 const DeskContext = createContext(null);
 
@@ -45,7 +47,29 @@ function freshState(now) {
     external: { headlines: [], sources: [], marketHeadlines: [], marketSources: [], fearGreed: null, coinbase: null, fetchedAt: 0 },
     last: null,
     log: [],
+    passed: [],
   };
+}
+
+const PASSED_MAX = 300;
+const PASSED_PER_SECTOR = 3;
+
+// The "passed on" log: each day, the top possible bargains in every sector that the desk did
+// NOT buy, with the price at the time — so the page can show what happened to them since.
+function notePassed(passed, groups, account, now) {
+  const seen = new Set(passed.map((p) => `${p.sector}:${p.sym}:${p.day}`));
+  const add = [];
+  for (const g of groups) {
+    for (const row of (g.radar?.bargains ?? []).slice(0, PASSED_PER_SECTOR)) {
+      // Keyed by the chart's latest daily bar, so weekends and holidays add nothing new.
+      const day = new Date(row.barTime ?? now).toISOString().slice(0, 10);
+      const key = `${g.id}:${row.sym}:${day}`;
+      if (seen.has(key) || account.positions[row.sym] || !(row.price > 0)) continue;
+      seen.add(key);
+      add.push({ sym: row.sym, sector: g.id, sectorLabel: g.label, day, time: now, price: row.price, score: row.bargain, why: row.why });
+    }
+  }
+  return add.length ? [...add, ...passed].slice(0, PASSED_MAX) : passed;
 }
 
 // v1 was crypto-only: its saved-for-later list and last run belong to the crypto sector.
@@ -71,7 +95,8 @@ function persist(s) {
 }
 
 const money = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`;
-const siteUrl = (hash) => (typeof location !== 'undefined' ? `${location.origin}${import.meta.env.BASE_URL}${hash}` : null);
+// Link for notifications: the page on this site, or an app link in the iPhone app.
+const siteUrl = (hash) => pageLink(hash);
 
 // Percentile rank (0–100) of each value within the set.
 function percentiles(values) {
@@ -221,12 +246,30 @@ export function DeskProvider({ children }) {
             const prevHigh = Math.max(...c.slice(-51, -1).map((b) => b.high));
             if (c[c.length - 1].close > prevHigh) candidates.push(sym);
           }
-          const quoteSyms = [...new Set([...heldStock, ...liveStock, ...candidates])].slice(0, MAX_STOCK_QUOTES);
+          // Dip candidates need a live quote to know whether their limit buy was reached. The
+          // quote carries the session's low, so checking each one once in a while is enough
+          // (a resting limit order fills whenever the price touches it): most oversold first,
+          // the rest rotated through the spare quotes run by run.
+          const dipList = [];
+          for (const s of enabledStock) for (const sym of s.symbols) { const r = dipCandidateRsi(daily[sym]); if (r != null) dipList.push([sym, r]); }
+          dipList.sort((a, b) => a[1] - b[1]);
+          const top = dipList.slice(0, 2).map(([sym]) => sym);
+          const rest = dipList.slice(2).map(([sym]) => sym);
+          const off = rest.length ? dipRotation++ % rest.length : 0;
+          const dips = [...top, ...rest.slice(off), ...rest.slice(0, off)];
+          // Held positions first, then breakouts and dips taking turns, so neither crowds out the other.
+          const quoteSyms = [...new Set([...heldStock, ...liveStock])];
+          for (let i = 0; quoteSyms.length < MAX_STOCK_QUOTES && (i < candidates.length || i < dips.length); i++) {
+            for (const sym of [candidates[i], dips[i]]) if (sym && !quoteSyms.includes(sym) && quoteSyms.length < MAX_STOCK_QUOTES) quoteSyms.push(sym);
+          }
+          quoteSyms.splice(MAX_STOCK_QUOTES);
           if (mkt.open && quoteSyms.length) {
             step('analyst', `Getting live prices for ${quoteSyms.length} stock${quoteSyms.length === 1 ? '' : 's'}`);
             const q = await getStockQuotes(quoteSyms).catch(() => ({ quotes: {} }));
+            // Only quotes from today's session: right after the open a provider can still serve
+            // yesterday's open/high/low/close, which must not fill a limit order or price a trade.
             for (const [sym, quote] of Object.entries(q.quotes ?? {})) {
-              if (quote?.price > 0) { live[sym] = quote.price; stockQuotes[sym] = quote; }
+              if (quote?.price > 0 && quote.time != null && mkt.openedAt != null && quote.time >= mkt.openedAt) { live[sym] = quote.price; stockQuotes[sym] = quote; }
             }
           }
 
@@ -299,7 +342,13 @@ export function DeskProvider({ children }) {
       step('analyst', 'Agents are reviewing every sector');
       const res = runDesk({
         now, account: st.account, groups, watch: st.watch, livePrices: live, holds,
-        external: { fearGreed: st.external.fearGreed, coinbase: st.external.coinbase },
+        // sessionLow: today's low from live stock quotes, for limit (dip) buys — see analyzeDip.
+        external: {
+          fearGreed: st.external.fearGreed, coinbase: st.external.coinbase,
+          liveSession: true,
+          sessionLow: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.low > 0).map(([s, q]) => [s, q.low])) : {},
+          sessionOpen: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.open > 0).map(([s, q]) => [s, q.open])) : {},
+        },
         config: { ...DESK_CONFIG, allowShorts: !!settings.shorts, execute: !!settings.auto, requireLivePrice: true },
       });
 
@@ -330,12 +379,13 @@ export function DeskProvider({ children }) {
           const base = { id: s.id, label: s.label, kind: s.kind, benchmark: s.benchmark };
           if (sectorsOn[s.id] === false) return { ...base, status: 'disabled', statusText: 'Switched off in Portfolio settings.', brief: null, scouts: [], analyses: [] };
           const g = byId.get(s.id);
-          if (g) return { ...base, status: 'ok', statusText: '', brief: g.brief, scouts: g.scouts, analyses: g.analyses };
+          if (g) return { ...base, status: 'ok', statusText: '', brief: g.brief, scouts: g.scouts, analyses: g.analyses, radar: g.radar };
           const p = phById.get(s.id);
           return { ...base, status: p?.status ?? 'loading', statusText: p?.statusText ?? 'Waiting for data.', brief: null, scouts: [], analyses: [] };
         }),
       };
       st.log = [...entries, ...st.log].slice(0, LOG_MAX);
+      st.passed = notePassed(st.passed ?? [], res.groups, st.account, now);
       st.settings = stateRef.current.settings;
       commit(st);
       setPrices((p) => ({ ...p, ...live }));

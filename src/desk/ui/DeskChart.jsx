@@ -104,6 +104,7 @@ function buildOverlays({ frame, read, shown, plan, position }) {
   const entry = position ? position.entry : plan?.entry;
   const stop = position ? position.stop : plan?.stop;
   const exit = position ? position.meta?.exitLevel : plan?.exitLevel;
+  const meanExit = (position ? position.exitPlan : plan?.exitPlan)?.type === 'mean';
   if (isPrice(entry)) {
     priceLines.push({ price: entry, color: C.entry, style: 'solid', width: 1, title: 'Entry' });
     legend.push({ label: 'Entry', color: C.entry, style: 'solid' });
@@ -113,8 +114,8 @@ function buildOverlays({ frame, read, shown, plan, position }) {
     legend.push({ label: 'Stop', color: C.stop, style: 'solid' });
   }
   if (isPrice(exit)) {
-    priceLines.push({ price: exit, color: C.exit, style: 'dashed', width: 1, title: 'Trail exit' });
-    legend.push({ label: 'Trailing exit', color: C.exit, style: 'dashed' });
+    priceLines.push({ price: exit, color: C.exit, style: 'dashed', width: 1, title: meanExit ? 'Exit (close above)' : 'Trail exit' });
+    legend.push({ label: meanExit ? 'Exit: close above 5-day avg' : 'Trailing exit', color: C.exit, style: 'dashed' });
   }
 
   return { priceLines, segments, legend };

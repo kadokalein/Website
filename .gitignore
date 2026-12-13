@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-ios
 dist-ssr
 *.local
 .vite
@@ -28,3 +29,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Strategy lab price downloads (scripts/lab/fetch-data.mjs)
+scripts/lab/data/

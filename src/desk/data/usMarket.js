@@ -206,7 +206,7 @@ export function usMarketStatus(now = Date.now()) {
   const holiday = trading || wd === 0 || wd === 6 ? null : holidayName(todayET);
   const earlyClose = isEarlyClose(todayET);
 
-  let open = false, reason, closesAt = null, nextOpenDay;
+  let open = false, reason, closesAt = null, openedAt = null, nextOpenDay;
   let todayDone = false;
   if (!trading) {
     reason = holiday ? 'holiday' : 'weekend';
@@ -216,7 +216,7 @@ export function usMarketStatus(now = Date.now()) {
     todayDone = now >= c + CLOSE_GRACE_MS;
     if (now < o) { reason = 'before-open'; nextOpenDay = todayET; }
     else if (now >= c) { reason = 'after-close'; nextOpenDay = stepTradingDay(todayET, 1); }
-    else { open = true; reason = null; closesAt = c; nextOpenDay = stepTradingDay(todayET, 1); }
+    else { open = true; reason = null; closesAt = c; openedAt = o; nextOpenDay = stepTradingDay(todayET, 1); }
   }
 
   const opens = `opens ${dayLabel(nextOpenDay, todayET)} ${clockLabel(9, 30)}`;
@@ -228,7 +228,7 @@ export function usMarketStatus(now = Date.now()) {
   else label = `Market closed for the day — ${opens}`;
 
   return {
-    open, reason, todayET, closesAt,
+    open, reason, todayET, closesAt, openedAt,
     nextOpen: sessionOpen(nextOpenDay),
     lastCompletedSession: todayDone ? todayET : stepTradingDay(todayET, -1),
     earlyClose, holiday, label,

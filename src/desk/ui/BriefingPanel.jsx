@@ -199,7 +199,9 @@ function StockRegime({ brief, group }) {
         <p className="text-[11px] text-[#8b949e] mt-2">Sector vs S&amp;P 500 over 3 months: <span className={`font-mono ${pctTone(brief.rs3m)}`}>{brief.rs3m >= 0 ? '+' : ''}{brief.rs3m.toFixed(1)} points</span></p>
       )}
       <p className="text-xs mt-2 text-[#8b949e] leading-relaxed">
-        {brief.allowLong ? 'Buying is allowed in this sector.' : `Buying is blocked: ${(brief.gates ?? []).join('; ') || 'conditions not met'}.`}
+        {brief.allowLong ? 'Buying is allowed in this sector.'
+          : brief.dipAllowed ? `Breakouts are paused (${(brief.gates ?? []).join('; ') || 'conditions not met'}); dip buys in stocks above their 200-day average continue.`
+          : `Buying is blocked: ${(brief.gates ?? []).join('; ') || 'conditions not met'}.`}
       </p>
     </Inset>
   );
@@ -215,7 +217,7 @@ function BriefView({ group, external }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STANCE_TONE[brief.stance] ?? 'grey'}>{brief.stance}</Badge>
-        <Badge tone={brief.allowLong ? 'green' : 'red'}>{brief.allowLong ? 'Buying allowed' : 'Buying blocked'}</Badge>
+        <Badge tone={brief.allowLong ? 'green' : brief.dipAllowed ? 'yellow' : 'red'}>{brief.allowLong ? 'Buying allowed' : brief.dipAllowed ? 'Dip buys only' : 'Buying blocked'}</Badge>
         <span className="text-[11px] text-[#484f58] ml-auto">{isCrypto ? 'Judged by Bitcoin\'s long-term trend' : `Judged by the S&P 500 and ${group.benchmark}`}</span>
       </div>
 

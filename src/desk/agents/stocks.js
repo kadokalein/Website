@@ -9,7 +9,7 @@
 
 import { readChart } from '../chart/read.js';
 import { nearestAbove } from '../chart/lines.js';
-import { smaSeries, last } from '../chart/ta.js';
+import { smaSeries, rsiSeries, last } from '../chart/ta.js';
 import { marketRegime, newsTone, HEADLINE_RISK_TONE } from './briefing.js';
 import { zoneAt, describeLines, fmt } from './scout.js';
 
@@ -30,6 +30,14 @@ export const STOCK_PARAMS = {
   trailAtr: 3,            // chandelier trail: highest high since entry − 3 ATRs
   breakevenR: 1,          // stop moves to entry once the trade is up 1× its risk
   watchReachAtr: 1,       // "saved for later" when within 1 ATR of the line
+  // Dip in an uptrend (Connors' 2-day RSI pullback, tested in scripts/lab: chosen on 2017–2021,
+  // +30.8% on 2022–2026 out of sample with a limit entry; buying dips in stocks BELOW their
+  // 200-day average had no edge, so those are not bought).
+  dipEnabled: true,
+  dipRsiMax: 10,          // 2-day RSI at or under this on the latest close…
+  dipLimitPct: 1,         // …buy with a limit 1% under that close, good for the next session only
+  dipStopAtr: 3,          // stop 3 ATRs under the signal close
+  dipMaxHoldDays: 14,     // ~10 trading days
 };
 
 const DAY = 86_400_000;
@@ -133,6 +141,10 @@ function brief({ group, reads, now, balance }) {
   notes.push('Earnings dates are not available on the free data plan, so the desk cannot yet avoid buying right before an earnings report.');
 
   const allowLong = gates.length === 0;
+  // Dip buys in stocks above their own 200-day average do not depend on the market/sector
+  // gates (that is how they were tested); headline panic still pauses them.
+  const dipAllowed = STOCK_PARAMS.dipEnabled && !(news && news.tone <= -HEADLINE_RISK_TONE);
+  if (!allowLong && dipAllowed) notes.push('Breakouts are paused, but buying sharp pullbacks in stocks that are still above their 200-day average continues: in tests on 2022–2026 that setup made money with limit orders.');
   const parts = [
     { name: 'S&P 500 trend', value: marketOk ? 35 : market.phase === 'bear' ? -35 : -15 },
     ...(sectorTrend ? [{ name: `${etf} trend`, value: sectorTrend.up ? 25 : sector?.phase === 'bear' ? -25 : -10 }] : []),
@@ -144,10 +156,12 @@ function brief({ group, reads, now, balance }) {
   return {
     time: now, regime: market, sectorRegime: sector, breadth, fearGreed: null, news, balance,
     score, stance: score >= 25 ? 'Risk-on' : score <= -25 ? 'Risk-off' : 'Mixed', parts,
-    allowLong, allowShort: false, shortsEnabled: false, notes, rs3m, gates,
+    allowLong, dipAllowed, allowShort: false, shortsEnabled: false, notes, rs3m, gates,
     directive: allowLong
-      ? `Scout: look for ${group.label} leaders breaking out to new highs.`
-      : `Scout: no new buys in ${group.label} (${gates.join('; ')}) — keep the saved list current.`,
+      ? `Scout: look for ${group.label} leaders breaking out to new highs${dipAllowed ? ', and sharp pullbacks in stocks above their 200-day average' : ''}.`
+      : dipAllowed
+        ? `Scout: no breakouts in ${group.label} (${gates.join('; ')}); look for sharp pullbacks in stocks still above their 200-day average.`
+        : `Scout: no new buys in ${group.label} (${gates.join('; ')}) — keep the saved list current.`,
   };
 }
 
@@ -161,12 +175,41 @@ function trigger(d) {
 }
 
 // ── Agent 2: Scout ──────────────────────────────────────────────────────────
+// Quick check on raw daily candles (no full chart read): the 2-day RSI if the dip setup fires
+// on the latest close, else null. Used to decide which stocks need a live quote in the session.
+export function dipCandidateRsi(candles) {
+  const P = STOCK_PARAMS;
+  if (!P.dipEnabled || !candles || candles.length < 200) return null;
+  const closes = candles.map((c) => c.close);
+  const sma200 = last(smaSeries(closes, 200));
+  const rsi2 = last(rsiSeries(candles, 2));
+  return closes[closes.length - 1] > sma200 && rsi2 != null && rsi2 <= P.dipRsiMax ? rsi2 : null;
+}
+
+// A pullback inside an uptrend: above the 200-day average, 2-day RSI deeply oversold.
+function dipSignal(d) {
+  const P = STOCK_PARAMS;
+  if (!P.dipEnabled || d.sma200 == null || d.rsi2 == null) return null;
+  if (!(d.bar.close > d.sma200) || d.rsi2 > P.dipRsiMax) return null;
+  const limit = d.bar.close * (1 - P.dipLimitPct / 100);
+  return { level: limit, text: `2-day RSI ${d.rsi2.toFixed(0)} — a sharp pullback in a stock still above its 200-day average (${fmt(d.sma200)}); buy only if it trades down to ${fmt(limit)}` };
+}
+
 function scoutStock({ sym, read: r, brief: b, now, group }) {
+  const dipOk = b.dipAllowed !== false;
   const base = { sym, time: now, price: r?.price ?? null, lines: r ? describeLines(r) : [], indicators: null };
   if (!r) return { ...base, verdict: 'PASS', reason: 'Not enough price history yet' };
   const d = r.d1;
   const close = d.bar.close;
   base.indicators = { rsi: d.rsi, macd: d.macd?.status ?? null, volRatio: d.volRatio, adx: d.adx, atrPct: d.atrPct, bbwRank: d.bbwRankBefore, trend: d.trend };
+  const breakout = scoutBreakout({ sym, r, b, now, group, base, d, close });
+  if (breakout.verdict === 'OPEN') return breakout;
+  const dip = dipOk ? dipSignal(d) : null;
+  if (dip) return { ...base, verdict: 'OPEN', dir: 1, level: dip.level, setup: 'dip', reason: dip.text };
+  return breakout;
+}
+
+function scoutBreakout({ sym, b, now, group, base, d, close }) {
   const tt = trendTemplate(d);
   if (!tt.ok) return { ...base, verdict: 'PASS', reason: `Not a leader in an uptrend: ${templateMisses(tt).slice(0, 2).join(', ')}` };
   const rs = group.rsRank?.[sym];
@@ -188,7 +231,72 @@ function scoutStock({ sym, read: r, brief: b, now, group }) {
 }
 
 // ── Agent 3: Analyst ────────────────────────────────────────────────────────
-function analyzeStock({ sym, read: r, brief: b, candidate, livePrice, group }) {
+// The dip setup's work-up. Its buy is a limit order: it fills only if the session after the
+// signal trades down to the limit (live price at or under it; in backtests, the day's low).
+function analyzeDip({ sym, read: r, candidate, livePrice, group, external }) {
+  const P = STOCK_PARAMS;
+  const d = r.d1;
+  const close = d.bar.close;
+  const limit = candidate.level;
+  const low = external?.sessionLow?.[sym] ?? null;
+  const open = external?.sessionOpen?.[sym] ?? null;
+  // A resting limit order fills at the open if the stock opens below the limit, otherwise at
+  // the limit once the price trades down to it (the session low, or the live price, touches it).
+  const touched = (low != null && low <= limit) || (livePrice != null && livePrice <= limit);
+  let fill = touched ? (open != null && open <= limit ? open : limit) : null;
+  // On the live site, a touch seen only in the day's low may be hours old: book it only while
+  // the price is still near the limit, never a backdated fill after the stock has bounced.
+  const bounced = fill != null && external?.liveSession && livePrice != null && livePrice > limit * (1 + P.dipLimitPct / 100);
+  if (bounced) fill = null;
+  const must = [], scored = [];
+  const add = (list, name, pass, detail) => list.push({ name, pass: !!pass, detail });
+  add(must, 'Uptrend intact', close > d.sma200, `Close ${fmt(close)} vs 200-day average ${fmt(d.sma200)}`);
+  add(must, 'Sharp pullback', d.rsi2 != null && d.rsi2 <= P.dipRsiMax, `2-day RSI ${d.rsi2?.toFixed(1)} (needs ${P.dipRsiMax} or less)`);
+  add(must, 'Price came down to the limit', fill != null,
+    fill != null ? `Bought at ${fmt(fill)} (limit ${fmt(limit)})`
+      : bounced ? `Touched ${fmt(limit)} earlier but is back at ${fmt(livePrice)} — not booking a late fill`
+        : `Waiting for ${fmt(limit)} — last seen ${fmt(livePrice ?? close)}; the order lasts one session`);
+  const entry = fill ?? limit;
+  const stop = close - P.dipStopAtr * d.atr;
+  add(must, 'Stop below entry', stop < entry, `Stop ${fmt(stop)} (${P.dipStopAtr} ATR under the signal close)`);
+  // A stock already falling through its stop, or within a daily range of it, is a collapse, not a dip.
+  add(must, 'Not collapsing', entry - stop >= d.atr && (low == null || low > stop),
+    low != null && low <= stop ? `Already traded at ${fmt(low)}, through the stop ${fmt(stop)}` : `Entry ${fmt(entry)} is ${((entry - stop) / d.atr).toFixed(1)} daily ranges above the stop (needs at least 1)`);
+  const stopPct = ((entry - stop) / entry) * 100;
+  add(scored, 'Above its 50-day average', d.sma50 != null && close > d.sma50, `50-day average ${fmt(d.sma50)}`);
+  add(scored, 'Room back to the 5-day average', d.sma5 != null && d.sma5 > entry, `5-day average ${fmt(d.sma5)} is ${d.sma5 ? (((d.sma5 / entry) - 1) * 100).toFixed(1) : '—'}% above`);
+  const rs = group.rsRank?.[sym] ?? null;
+  if (rs != null) add(scored, 'Relative strength', rs >= 50, `${Math.round(rs)}th percentile of the stocks the desk follows`);
+  const passed = scored.filter((c) => c.pass).length;
+  const failed = must.filter((c) => !c.pass);
+  const approved = failed.length === 0;
+  // Only waiting for the price to come down to the limit: a pending order, not a rejection.
+  const waiting = !approved && !bounced && failed.every((c) => c.name === 'Price came down to the limit');
+  return {
+    sym, time: candidate.time, dir: 1,
+    decision: approved ? 'BUY' : 'REJECT', waiting,
+    checklist: `${passed}/${scored.length}`, passed, total: scored.length, must, scored,
+    rank: 0.3 + Math.max(0, P.dipRsiMax - (d.rsi2 ?? P.dipRsiMax)) / 100 + (rs ?? 0) / 1000,
+    setupLabel: 'Dip in uptrend',
+    plan: {
+      sym, dir: 1, entry, stop, stopPct,
+      exitRule: `Sell on a close back above the 5-day average, at the stop, or after ${P.dipMaxHoldDays} days`,
+      exitLevel: d.sma5, feesR: 0,
+      exitPlan: { type: 'mean', ref: 'sma5', maxHoldDays: P.dipMaxHoldDays },
+    },
+    summary: approved
+      ? `Buy ${sym} on the dip at ${fmt(entry)}: ${candidate.reason.split(';')[0]}. Stop ${fmt(stop)} (${stopPct.toFixed(1)}% away); sell when it closes back above its 5-day average.`
+      : waiting ? `Limit buy at ${fmt(limit)} waiting: ${sym} has not been seen trading down to it this session.`
+        : `Not bought: ${failed.map((c) => c.name.toLowerCase()).join(', ')}.`,
+  };
+}
+
+function analyzeStock(args) {
+  if (args.candidate.setup === 'dip') return analyzeDip(args);
+  return analyzeBreakout(args);
+}
+
+function analyzeBreakout({ sym, read: r, brief: b, candidate, livePrice, group }) {
   const P = STOCK_PARAMS;
   const d = r.d1;
   const close = d.bar.close;
