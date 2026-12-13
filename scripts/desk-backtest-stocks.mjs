@@ -76,8 +76,8 @@ for (let d = 260; d < cal.length - 1; d++) {
   const rsRank = percentiles(rsRaw), sectorRank = percentiles(etfRaw);
   // Fills happen during the NEXT session: its open is the "live" price for market orders and
   // its low decides limit orders (see pipeline.executeApprovals / plan.limit).
-  const livePrices = {}, sessionLow = {}, next = {};
-  for (const s of Object.keys(daily)) { const k = at(s); const nx = data[s][k + 1]; if (nx) { livePrices[s] = nx.open; sessionLow[s] = nx.low; next[s] = nx; } }
+  const livePrices = {}, sessionLow = {}, sessionOpen = {}, next = {};
+  for (const s of Object.keys(daily)) { const k = at(s); const nx = data[s][k + 1]; if (nx) { livePrices[s] = nx.open; sessionLow[s] = nx.low; sessionOpen[s] = nx.open; next[s] = nx; } }
   const groups = SECTORS.map((s) => {
     const market = {};
     for (const sym of s.symbols) if (daily[sym]?.length >= 200) market[sym] = { d1: daily[sym] };
@@ -88,7 +88,7 @@ for (let d = 260; d < cal.length - 1; d++) {
       riskMult: s.riskMult, maxPositionPct: 20,
     };
   }).filter((g) => Object.keys(g.market).length && g.regimeD1?.length >= 200);
-  const res = runDesk({ now, account: acct, groups, watch, livePrices, external: { sessionLow }, config });
+  const res = runDesk({ now, account: acct, groups, watch, livePrices, external: { sessionLow, sessionOpen }, config });
   watch = Object.fromEntries(res.groups.map((g) => [g.id, g.watch]));
   // Next session: stops, targets and trails on its bar.
   const closes = {};

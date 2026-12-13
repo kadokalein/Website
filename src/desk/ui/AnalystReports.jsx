@@ -95,7 +95,9 @@ function Plan({ analysis }) {
           subTone="text-red-400"
           title="Initial stop and its distance from the entry: 3 daily ATRs"
         />
-        <Cell label="Trailing exit" value={fmtPrice(plan.exitLevel)} title="The level a daily close has to cross to trigger the trailing exit. It moves with the chart." />
+        {plan.exitPlan?.type === 'mean'
+          ? <Cell label="Exit (close above)" value={fmtPrice(plan.exitLevel)} title="Sold when a daily close gets back above the 5-day average (it moves daily), at the stop, or at the time limit." />
+          : <Cell label="Trailing exit" value={fmtPrice(plan.exitLevel)} title="The level a daily close has to cross to trigger the trailing exit. It moves with the chart." />}
         <Cell label="Fees" value={isNum(plan.feesR) ? `${plan.feesR.toFixed(2)}R` : '—'} title={FEES_TIP} />
         {isNum(sizeUsd) && <Cell label="Size" value={fmtUsd(sizeUsd)} title="Paper position size, set so a stop-out costs about 1% of equity" />}
       </div>
@@ -192,7 +194,9 @@ function PositionCard({ pos, price, chartOpen, onToggleChart }) {
           title="Before the exit fee. The entry fee has already been paid."
         />
         <Cell label="Stop" value={fmtPrice(pos.stop)} tone="text-red-400" title="A touch of this price closes the position" />
-        <Cell label="Trailing exit" value={fmtPrice(pos.meta?.exitLevel)} title="A daily close through this level closes the position. It moves with the chart." />
+        {pos.exitPlan?.type === 'mean'
+          ? <Cell label="Exit (close above)" value={fmtPrice(pos.meta?.exitLevel)} title="Sold when a daily close gets back above its 5-day average (updated daily), at the stop, or at the time limit." />
+          : <Cell label="Trailing exit" value={fmtPrice(pos.meta?.exitLevel)} title="A daily close through this level closes the position. It moves with the chart." />}
       </div>
 
       <div>

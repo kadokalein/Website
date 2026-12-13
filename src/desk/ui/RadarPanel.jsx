@@ -79,7 +79,10 @@ export default function RadarPanel() {
   const { ready, radarPrice } = useMemo(() => {
     const list = (last?.groups ?? []).filter((g) => g.status !== 'disabled' && g.radar);
     const m = {};
-    for (const g of list) for (const r of [...(g.radar.bargains ?? []), ...(g.radar.leaders ?? [])]) m[r.sym] = r.price;
+    // Latest price of every asset scanned (not just today's top rows), so a bargain that has
+    // since recovered — and dropped off the list — still counts in "what happened next".
+    for (const g of last?.groups ?? []) for (const sc of g.scouts ?? []) if (sc.price > 0) m[sc.sym] = sc.price;
+    for (const g of list) for (const r of [...(g.radar.bargains ?? []), ...(g.radar.leaders ?? [])]) m[r.sym] ??= r.price;
     return { ready: list, radarPrice: m };
   }, [last]);
   const [tab, setTab] = useState(() => recallTab('radar'));

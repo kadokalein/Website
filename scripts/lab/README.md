@@ -65,7 +65,7 @@ Through the real desk pipeline (`node scripts/desk-backtest-stocks.mjs`, desk li
 | | Total 2017–2026 | Out-of-sample 2022–2026 | Worst drop | Trades |
 |---|---|---|---|---|
 | Breakouts only (previous rules) | +18.6% | +1.3%, PF 1.00 | 17.2% | 251 |
-| Breakouts + dips in uptrends (current rules) | +111.9% | +23.6%, PF 1.18 | 10.8% | 855 |
+| Breakouts + dips in uptrends (current rules) | +105.4% | +19.7%, PF 1.15 | 13.5% | 852 |
 | SPY buy-and-hold, same dates | +262.9% | | | |
 
 Caveats:

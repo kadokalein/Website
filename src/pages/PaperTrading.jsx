@@ -119,7 +119,9 @@ function PositionRow({ pos, price, onClose }) {
         </span>
         {exitLevel != null && (
           <span>
-            Trailing exit: daily close {pos.dir < 0 ? 'above' : 'below'} <span className="font-mono text-white">{fmtPrice(exitLevel)}</span>
+            {pos.exitPlan?.type === 'mean'
+              ? <>Exit: daily close back above <span className="font-mono text-white">{fmtPrice(exitLevel)}</span> (its 5-day average)</>
+              : <>Trailing exit: daily close {pos.dir < 0 ? 'above' : 'below'} <span className="font-mono text-white">{fmtPrice(exitLevel)}</span></>}
           </span>
         )}
       </div>

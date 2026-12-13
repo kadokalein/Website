@@ -179,7 +179,7 @@ function trigger(d) {
 // on the latest close, else null. Used to decide which stocks need a live quote in the session.
 export function dipCandidateRsi(candles) {
   const P = STOCK_PARAMS;
-  if (!P.dipEnabled || !candles || candles.length < 201) return null;
+  if (!P.dipEnabled || !candles || candles.length < 200) return null;
   const closes = candles.map((c) => c.close);
   const sma200 = last(smaSeries(closes, 200));
   const rsi2 = last(rsiSeries(candles, 2));
@@ -238,16 +238,30 @@ function analyzeDip({ sym, read: r, candidate, livePrice, group, external }) {
   const d = r.d1;
   const close = d.bar.close;
   const limit = candidate.level;
-  const low = external?.sessionLow?.[sym];
-  const fill = livePrice != null && livePrice <= limit ? livePrice : low != null && low <= limit ? limit : null;
+  const low = external?.sessionLow?.[sym] ?? null;
+  const open = external?.sessionOpen?.[sym] ?? null;
+  // A resting limit order fills at the open if the stock opens below the limit, otherwise at
+  // the limit once the price trades down to it (the session low, or the live price, touches it).
+  const touched = (low != null && low <= limit) || (livePrice != null && livePrice <= limit);
+  let fill = touched ? (open != null && open <= limit ? open : limit) : null;
+  // On the live site, a touch seen only in the day's low may be hours old: book it only while
+  // the price is still near the limit, never a backdated fill after the stock has bounced.
+  const bounced = fill != null && external?.liveSession && livePrice != null && livePrice > limit * (1 + P.dipLimitPct / 100);
+  if (bounced) fill = null;
   const must = [], scored = [];
   const add = (list, name, pass, detail) => list.push({ name, pass: !!pass, detail });
   add(must, 'Uptrend intact', close > d.sma200, `Close ${fmt(close)} vs 200-day average ${fmt(d.sma200)}`);
   add(must, 'Sharp pullback', d.rsi2 != null && d.rsi2 <= P.dipRsiMax, `2-day RSI ${d.rsi2?.toFixed(1)} (needs ${P.dipRsiMax} or less)`);
-  add(must, 'Price came down to the limit', fill != null, fill != null ? `Bought at ${fmt(fill)} (limit ${fmt(limit)})` : `Waiting for ${fmt(limit)} — now ${fmt(livePrice ?? close)}; the order lasts one session`);
+  add(must, 'Price came down to the limit', fill != null,
+    fill != null ? `Bought at ${fmt(fill)} (limit ${fmt(limit)})`
+      : bounced ? `Touched ${fmt(limit)} earlier but is back at ${fmt(livePrice)} — not booking a late fill`
+        : `Waiting for ${fmt(limit)} — last seen ${fmt(livePrice ?? close)}; the order lasts one session`);
   const entry = fill ?? limit;
   const stop = close - P.dipStopAtr * d.atr;
   add(must, 'Stop below entry', stop < entry, `Stop ${fmt(stop)} (${P.dipStopAtr} ATR under the signal close)`);
+  // A stock already falling through its stop, or within a daily range of it, is a collapse, not a dip.
+  add(must, 'Not collapsing', entry - stop >= d.atr && (low == null || low > stop),
+    low != null && low <= stop ? `Already traded at ${fmt(low)}, through the stop ${fmt(stop)}` : `Entry ${fmt(entry)} is ${((entry - stop) / d.atr).toFixed(1)} daily ranges above the stop (needs at least 1)`);
   const stopPct = ((entry - stop) / entry) * 100;
   add(scored, 'Above its 50-day average', d.sma50 != null && close > d.sma50, `50-day average ${fmt(d.sma50)}`);
   add(scored, 'Room back to the 5-day average', d.sma5 != null && d.sma5 > entry, `5-day average ${fmt(d.sma5)} is ${d.sma5 ? (((d.sma5 / entry) - 1) * 100).toFixed(1) : '—'}% above`);
@@ -257,7 +271,7 @@ function analyzeDip({ sym, read: r, candidate, livePrice, group, external }) {
   const failed = must.filter((c) => !c.pass);
   const approved = failed.length === 0;
   // Only waiting for the price to come down to the limit: a pending order, not a rejection.
-  const waiting = !approved && failed.every((c) => c.name === 'Price came down to the limit');
+  const waiting = !approved && !bounced && failed.every((c) => c.name === 'Price came down to the limit');
   return {
     sym, time: candidate.time, dir: 1,
     decision: approved ? 'BUY' : 'REJECT', waiting,
@@ -272,7 +286,7 @@ function analyzeDip({ sym, read: r, candidate, livePrice, group, external }) {
     },
     summary: approved
       ? `Buy ${sym} on the dip at ${fmt(entry)}: ${candidate.reason.split(';')[0]}. Stop ${fmt(stop)} (${stopPct.toFixed(1)}% away); sell when it closes back above its 5-day average.`
-      : waiting ? `Limit buy at ${fmt(limit)} waiting: ${sym} has not traded down to it this session.`
+      : waiting ? `Limit buy at ${fmt(limit)} waiting: ${sym} has not been seen trading down to it this session.`
         : `Not bought: ${failed.map((c) => c.name.toLowerCase()).join(', ')}.`,
   };
 }

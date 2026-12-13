@@ -113,6 +113,7 @@ export function analyzeGroup({ now, group, account, watch = {}, external = {}, l
     if (config.requireLivePrice && livePrices[pos.sym] == null) continue; // no fresh price: decide next run
     pos.managedBar = r.d1.bar.time;
     if (!pos.exitPlan || pos.exitPlan.type === 'channel') pos.meta.exitLevel = pos.dir > 0 ? r.d1.exitLow : r.d1.exitHigh;
+    else if (pos.exitPlan.type === 'mean') pos.meta.exitLevel = (MEAN_REFS[pos.exitPlan.ref] ?? MEAN_REFS.sma5).of(r.d1) ?? pos.meta.exitLevel;
     const reason = r.d1.bar.time > pos.signalBar ? exitReason(pos, r) : null;
     if (reason) closed.push(closePosition(account, pos.sym, priceOf(pos.sym), reason, now));
   }
@@ -181,8 +182,7 @@ export function executeApprovals({ now, account, results, livePrices = {}, price
     const fees = group.fees ?? config.fees;
     const risk = {
       ...config.risk,
-      // Sector size (e.g. half size for pharma) × the setup's own size (e.g. smaller for dip buys
-      // in a falling market), as set by the Analyst.
+      // Sector size (e.g. half size for pharma) × the setup's own size, if the Analyst set one.
       riskPerTradePct: config.risk.riskPerTradePct * (group.riskMult ?? 1) * (a.riskMult ?? 1),
       maxPositionPct: group.maxPositionPct ?? config.risk.maxPositionPct,
     };

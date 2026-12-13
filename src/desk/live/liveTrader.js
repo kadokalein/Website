@@ -16,7 +16,7 @@ import { notify, askConfirm } from '../../lib/notify';
 import { pageLink } from '../../lib/platform';
 import { loadLive, saveLive, addLiveLog, pingLive, setMode } from './liveStore';
 
-export const LIVE_RULES = { riskPct: 1, maxPositions: 3, maxPerSector: 2, dailyLossPct: 2, maxFailures: 3 };
+export const LIVE_RULES = { riskPct: 1, maxPositions: 3, maxPerSector: 2, dailyLossPct: 2, maxFailures: 3, maxPositionPct: 25 };
 const CRYPTO_ROUND_TRIP = 0.018;   // Coinbase taker fee, both ways
 const SLIPPAGE = 0.001;
 const STOP_LIMIT_GAP = 0.015;      // crypto stop-limit sells up to 1.5% below the stop price
@@ -430,7 +430,7 @@ function sizeEntry(p, acct) {
   if (!(stopPct > 0)) return { skip: 'price is already at or below the stop' };
   const costs = asset === 'crypto' ? CRYPTO_ROUND_TRIP + SLIPPAGE : SLIPPAGE;
   const byRisk = (acct.equity * LIVE_RULES.riskPct) / 100 / (stopPct + costs);
-  const sizeUsd = Math.floor(Math.min(byRisk, acct.cash * 0.98) * 100) / 100;
+  const sizeUsd = Math.floor(Math.min(byRisk, (acct.equity * LIVE_RULES.maxPositionPct) / 100, acct.cash * 0.98) * 100) / 100;
   const minimum = asset === 'stock' ? 1 : 1;
   if (!(sizeUsd >= minimum)) return { skip: `not enough cash on Coinbase (would need at least ${money(minimum)}, have ${money(acct.cash)})` };
   return {

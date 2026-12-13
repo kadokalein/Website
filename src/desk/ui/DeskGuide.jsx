@@ -32,8 +32,8 @@ const RECORDS = [
   {
     title: 'Stocks: breakouts + dips in uptrends',
     note: 'Daily prices for the desk\'s ~70 stocks and sector funds, Jan 2017 – Dec 2026, through the desk\'s own code with its position limits. The dip rule was chosen on 2017–2021 and judged on 2022–2026.',
-    figures: [['Total result', '+111.9%', 'text-green-400'], ['2022–2026 (test)', '+23.6%', 'text-green-400'], ['Worst drop', '-10.8%', 'text-red-400'], ['Trades', '855 (57% won)', 'text-white']],
-    years: [['2017', '+7.7%'], ['2018', '-1.4%'], ['2019', '+15.6%'], ['2020', '+15.1%'], ['2021', '+19.4%'], ['2022', '+4.6%'], ['2023', '+9.8%'], ['2024', '+9.3%'], ['2025', '-5.6%'], ['2026', '+7.7%']],
+    figures: [['Total result', '+105.4%', 'text-green-400'], ['2022–2026 (test)', '+19.7%', 'text-green-400'], ['Worst drop', '-13.5%', 'text-red-400'], ['Trades', '852 (58% won)', 'text-white']],
+    years: [['2017', '+8.4%'], ['2018', '-1.4%'], ['2019', '+15.0%'], ['2020', '+15.1%'], ['2021', '+19.4%'], ['2022', '+5.3%'], ['2023', '+9.8%'], ['2024', '+5.0%'], ['2025', '-5.6%'], ['2026', '+7.7%']],
   },
   {
     title: 'Crypto: breakouts while Bitcoin is in an uptrend',

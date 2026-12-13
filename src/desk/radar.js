@@ -32,7 +32,7 @@ export function radarEntry(sym, read, benchRead = null) {
   const val = (k) => parts[k] ?? 0;
   const bargain = Math.round(0.3 * val('stretch') + 0.25 * val('oversold') + 0.3 * val('cheap') + 0.15 * val('support'));
   return {
-    sym, price: read.price,
+    sym, price: read.price, barTime: d.bar.time,
     bargain, leader: Math.round(parts.strength ?? 0),
     parts,
     facts: {

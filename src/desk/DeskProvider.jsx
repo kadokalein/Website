@@ -57,12 +57,13 @@ const PASSED_PER_SECTOR = 3;
 // The "passed on" log: each day, the top possible bargains in every sector that the desk did
 // NOT buy, with the price at the time — so the page can show what happened to them since.
 function notePassed(passed, groups, account, now) {
-  const day = new Date(now).toISOString().slice(0, 10);
-  const seen = new Set(passed.filter((p) => p.day === day).map((p) => `${p.sector}:${p.sym}`));
+  const seen = new Set(passed.map((p) => `${p.sector}:${p.sym}:${p.day}`));
   const add = [];
   for (const g of groups) {
     for (const row of (g.radar?.bargains ?? []).slice(0, PASSED_PER_SECTOR)) {
-      const key = `${g.id}:${row.sym}`;
+      // Keyed by the chart's latest daily bar, so weekends and holidays add nothing new.
+      const day = new Date(row.barTime ?? now).toISOString().slice(0, 10);
+      const key = `${g.id}:${row.sym}:${day}`;
       if (seen.has(key) || account.positions[row.sym] || !(row.price > 0)) continue;
       seen.add(key);
       add.push({ sym: row.sym, sector: g.id, sectorLabel: g.label, day, time: now, price: row.price, score: row.bargain, why: row.why });
@@ -265,8 +266,10 @@ export function DeskProvider({ children }) {
           if (mkt.open && quoteSyms.length) {
             step('analyst', `Getting live prices for ${quoteSyms.length} stock${quoteSyms.length === 1 ? '' : 's'}`);
             const q = await getStockQuotes(quoteSyms).catch(() => ({ quotes: {} }));
+            // Only quotes from today's session: right after the open a provider can still serve
+            // yesterday's open/high/low/close, which must not fill a limit order or price a trade.
             for (const [sym, quote] of Object.entries(q.quotes ?? {})) {
-              if (quote?.price > 0) { live[sym] = quote.price; stockQuotes[sym] = quote; }
+              if (quote?.price > 0 && quote.time != null && mkt.openedAt != null && quote.time >= mkt.openedAt) { live[sym] = quote.price; stockQuotes[sym] = quote; }
             }
           }
 
@@ -340,7 +343,12 @@ export function DeskProvider({ children }) {
       const res = runDesk({
         now, account: st.account, groups, watch: st.watch, livePrices: live, holds,
         // sessionLow: today's low from live stock quotes, for limit (dip) buys — see analyzeDip.
-        external: { fearGreed: st.external.fearGreed, coinbase: st.external.coinbase, sessionLow: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.low > 0).map(([s, q]) => [s, q.low])) : {} },
+        external: {
+          fearGreed: st.external.fearGreed, coinbase: st.external.coinbase,
+          liveSession: true,
+          sessionLow: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.low > 0).map(([s, q]) => [s, q.low])) : {},
+          sessionOpen: mkt.open ? Object.fromEntries(Object.entries(stockQuotes).filter(([, q]) => q?.open > 0).map(([s, q]) => [s, q.open])) : {},
+        },
         config: { ...DESK_CONFIG, allowShorts: !!settings.shorts, execute: !!settings.auto, requireLivePrice: true },
       });
 
