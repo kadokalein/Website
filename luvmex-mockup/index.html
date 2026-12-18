@@ -961,6 +961,10 @@
       .viewer-scene { width: 90vmin; height: 90vmin; }
     }
   </style>
+  <noscript><style>#splashScreen { display: none !important; }</style></noscript>
+  <style>
+    @media (prefers-reduced-motion: reduce) { #splashScreen { display: none !important; } }
+  </style>
 </head>
 <body>
 
