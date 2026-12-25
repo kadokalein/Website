@@ -157,7 +157,8 @@ async function runLoop() {
 }
 
 // Live quotes during market hours only (no credits spent when closed).
-export async function getStockQuotes(symbols) {
+// maxAge: accept a cached quote only up to this old.
+export async function getStockQuotes(symbols, { maxAge = QUOTE_TTL } = {}) {
   const market = usMarketStatus();
   if (!market.open || !loadTdKey()) return { quotes: {}, marketOpen: market.open, errors: {} };
   const now = Date.now();
@@ -167,7 +168,7 @@ export async function getStockQuotes(symbols) {
   const need = [];
   for (const s of syms.slice(0, MAX_QUOTES)) {
     const c = quoteCache[s];
-    if (c && now - c.at < QUOTE_TTL) quotes[s] = c.quote;
+    if (c && now - c.at < Math.min(maxAge, QUOTE_TTL)) quotes[s] = c.quote;
     else need.push(s);
   }
   if (need.length && tdUsage().usedToday <= 700) {

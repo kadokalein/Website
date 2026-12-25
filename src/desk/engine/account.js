@@ -1,4 +1,4 @@
-import { EXPANDED } from './budget.js';
+import { LIMITS } from './budget.js';
 // Paper account for the Trading Desk. Pure functions over a plain-JSON account so
 // the same code drives the browser (persisted to localStorage) and the backtest.
 //
@@ -11,8 +11,7 @@ export const DEFAULT_FEES = { taker: 0.009, maker: 0.005, slippage: 0.001 };
 export const STOCK_FEES = { taker: 0, maker: 0, slippage: 0.0005 };
 
 export const DEFAULT_RISK = {
-  ...EXPANDED,
-  maxNewTradesPerDay: 2,
+  ...LIMITS,
   dailyLossLimitPct: 2.0,   // no new entries for the rest of the UTC day once down this much
 };
 
@@ -72,16 +71,17 @@ export function markDay(acct, time, prices) {
 export function entryBlock(acct, time, prices, risk = DEFAULT_RISK, sector = null) {
   const eq = equity(acct, prices);
   const d = ensureDay(acct, time, eq);
-  if (Object.keys(acct.positions).length >= risk.maxPositions) return `Max ${risk.maxPositions} open positions`;
+  // Limits set to null do not apply.
+  if (risk.maxPositions != null && Object.keys(acct.positions).length >= risk.maxPositions) return `Max ${risk.maxPositions} open positions`;
   if (sector && risk.maxPerSector) {
     const inSector = Object.values(acct.positions).filter((p) => (p.sector ?? 'crypto') === sector).length;
     if (inSector >= risk.maxPerSector) return `Already ${inSector} open position${inSector === 1 ? '' : 's'} in this sector (max ${risk.maxPerSector})`;
   }
-  if (d.newTrades >= risk.maxNewTradesPerDay) return `Daily limit of ${risk.maxNewTradesPerDay} new trades reached`;
+  if (risk.maxNewTradesPerDay != null && d.newTrades >= risk.maxNewTradesPerDay) return `Daily limit of ${risk.maxNewTradesPerDay} new trades reached`;
   const dayPnlPct = ((eq - d.startEquity) / d.startEquity) * 100;
   if (dayPnlPct <= -risk.dailyLossLimitPct) d.halted = true;
   if (d.halted) return `Daily loss limit hit (${dayPnlPct.toFixed(1)}%) — standing down until tomorrow`;
-  if ((openRiskUsd(acct) / eq) * 100 >= risk.maxOpenRiskPct) return `Open risk already at ${risk.maxOpenRiskPct}% of equity`;
+  if (risk.maxOpenRiskPct != null && (openRiskUsd(acct) / eq) * 100 >= risk.maxOpenRiskPct) return `Open risk already at ${risk.maxOpenRiskPct}% of equity`;
   return null;
 }
 

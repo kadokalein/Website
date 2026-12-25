@@ -82,3 +82,39 @@
 .td-validation table {width:100%;max-width:550px;text-align:left;font-size:13px}
 .td-validation th,.td-validation td {padding:7px 0}
 .td-validation td:last-child,.td-validation th:last-child {text-align:right}
+/* Waiting to trade */
+.td-waiting h2 small {margin-left:6px}
+.td-waiting p a {color:#6ae3c9;text-decoration:underline}
+.td-orders {display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:14px;margin-top:18px}
+.td-order {display:flex;flex-direction:column;gap:14px;background:#0d1723;border:1px solid #2c3e52;border-radius:16px;padding:16px;min-width:0}
+.td-order:hover {border-color:#4a6480}
+.td-order-open {display:flex;flex-direction:column;align-items:flex-start;gap:12px;text-align:left;flex:1;border-radius:8px;min-width:0}
+.td-order-top {display:flex;align-items:center;gap:10px;width:100%}
+.td-order-top b {display:block;font-size:17px;font-weight:600;line-height:1.2}
+.td-order-go {margin-left:auto;font-size:22px;line-height:1;color:#a9bbcf}
+.td-order-prices {display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%}
+.td-order-prices small,.td-order-prices b {display:block}
+.td-order-prices b {font-size:17px;font-weight:550;font-variant-numeric:tabular-nums}
+.td-order-size {margin-top:auto;font-size:15px;font-weight:500}
+.td-authorize {width:100%;min-height:44px;border-radius:11px;background:#3fcf6b;color:#04200d;font-size:15px;font-weight:650;padding:10px 20px}
+.td-authorize:disabled {background:#22382c;color:#8fae9b;cursor:not-allowed}
+.td small.td-why {display:block;margin-top:8px;font-size:12px}
+.td p.td-result {color:#7fe6a0;font-size:14px;margin:0}
+.td p.td-result.bad {color:#ffb3a7}
+.td p.td-none {border:1px dashed #30435a;border-radius:12px;padding:16px;margin:4px 0 0;max-width:none}
+.td-real {color:#ffb3a7;background:#ff6b5711;border-color:#ff6b5740}
+.td-dialog {margin:auto;width:min(860px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;overflow:auto;background:#111c2a;color:#edf4fb;border:1px solid #304354;border-radius:20px}
+.td-dialog::backdrop {background:#040a11cc}
+.td-dialog-body {padding:26px 28px}
+.td-close {width:44px;height:44px;margin:-10px -10px -10px 0;border-radius:10px;font-size:17px;color:#a9bbcf}
+.td-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:16px 20px;margin:20px 0}
+.td-facts dt {color:#a3b5c9;font-size:12px}
+.td-facts dd {font-size:15px;font-weight:500;margin:2px 0 0;font-variant-numeric:tabular-nums}
+.td-checks {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.td-dialog-foot {display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;align-items:center;position:sticky;bottom:0;margin:18px -28px -26px;padding:16px 28px;background:#111c2a;border-top:1px solid #304354}
+.td-box .td-dialog-foot p {margin:0;font-size:13px}
+@media(max-width:760px){
+ .td-orders {grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+ .td-dialog-body {padding:18px 16px}
+ .td-dialog-foot {grid-template-columns:1fr;gap:10px;margin:16px -16px -18px;padding:12px 16px}
+}

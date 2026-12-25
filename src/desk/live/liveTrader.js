@@ -4,7 +4,8 @@
 // closes it, this sells. It runs only while the site is open in a browser with
 // the owner's local proxy running.
 //
-// Live limits are selected separately from the paper account.
+// Sizes and limits are the paper account's own (engine/budget.js), applied to the live balance.
+// Each desk trade is claimed in Supabase first, so two open devices never buy it twice (claims.js).
 // No new buys after a 2% loss on the day, and Auto Trade pauses itself
 // after 3 failed orders in a row. Crypto gets a resting stop-loss order on
 // Coinbase; stocks cannot have one (Coinbase has no stock stop orders), so the bot
@@ -16,10 +17,11 @@ import { notify, askConfirm } from '../../lib/notify';
 import { pageLink } from '../../lib/platform';
 import { loadLive, saveLive, addLiveLog, pingLive, setMode } from './liveStore';
 
-import { STANDARD, EXPANDED, liveBudget } from '../engine/budget.js';
+import { LIMITS, liveBudget } from '../engine/budget.js';
+import { claimTrade } from './claims';
+import { liveEvents } from './follow.js';
 
-export const LIVE_RULES = { dailyLossPct: 2, maxFailures: 3 };
-export const liveLimits = state => state.expanded === true ? EXPANDED : STANDARD;
+export const LIVE_RULES = { ...LIMITS, dailyLossPct: 2, maxFailures: 3 };
 let latestPaper = {};
 const STOP_LIMIT_GAP = 0.015;      // crypto stop-limit sells up to 1.5% below the stop price
 const CONFIRM_TTL = 120_000;
@@ -172,7 +174,7 @@ async function placeEntry(c, plan) {
   let prod;
   try { prod = await checkProduct(c, sym, asset); } catch (e) { addLiveLog('info', `Skipped ${sym}: ${e.message}`); return; }
   if (loadLive().mode === 'off' || loadLive().positions[sym]) return;
-  saveLive((s) => { s.positions[sym] = { sym, asset, sector, sectorLabel: sectorLabel ?? null, productId: prod.productId, qty: 0, entryPrice: plan.price, entryTime: Date.now(), stop, initialStop: stop, exitLevel: plan.exitLevel ?? null, stopOrderId: null, clientOrderId, orderId: null, status: 'pending', cost: 0 }; });
+  saveLive((s) => { s.positions[sym] = { sym, paperId: plan.paperId, asset, sector, sectorLabel: sectorLabel ?? null, productId: prod.productId, qty: 0, entryPrice: plan.price, entryTime: Date.now(), stop, initialStop: stop, exitLevel: plan.exitLevel ?? null, stopOrderId: null, clientOrderId, orderId: null, status: 'pending', cost: 0 }; });
   let orderId = null;
   try {
     const size = sizeUsd.toFixed(2);
@@ -328,8 +330,9 @@ export function closeLivePosition(sym) {
 }
 
 // ── One cycle, after every desk run ──────────────────────────────────────────
-// opened/closed: the desk's paper positions opened and trades closed in this run.
-export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paperPositions = {}, prices = {}, stockMarketOpen = false } = {}) {
+// account: the paper account to follow (also after another device changed it). prices: fresh quotes only.
+export function runLiveCycle({ now = Date.now(), account = { positions: {}, trades: [] }, prices = {}, stockMarketOpen = false } = {}) {
+  const paperPositions = account.positions;
   latestPrices = { ...prices };
   latestPaper = paperPositions;
   latestMarketOpen = !!stockMarketOpen;
@@ -360,7 +363,7 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
       }
 
       // 1) The desk closed a position → sell it live.
-      for (const t of closed) if (loadLive().positions[t.sym]) await exitPosition(c, t.sym, `the desk closed it (${t.reason})`);
+      for (const t of liveEvents(account, loadLive(), now).closed) await exitPosition(c, t.sym, `the desk closed it (${t.reason})`);
 
       // 2) Stops, pending fills and unfinished exits.
       for (const pos of Object.values(loadLive().positions)) {
@@ -397,14 +400,21 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
 
       // 3) The desk opened a position → buy it live.
       if (!halted) {
-        for (const p of opened) {
-          const handledKey = String(p.id);
-          if (loadLive().handled[handledKey]) continue;
-          saveLive((s) => { s.handled[handledKey] = now; });
+        for (const p of liveEvents(account, loadLive(), now).opened) {
+          const done = () => saveLive((s) => { s.handled[String(p.id)] = now; });
           if (loadLive().mode === 'off') break;
           const plan = sizeEntry(p, await readAccount(c));
-          if (plan.skip) { addLiveLog('info', `Skipped ${p.sym}: ${plan.skip}`); continue; }
-          if (loadLive().mode === 'confirm') { requestConfirm(plan, p); continue; }
+          if (plan.skip) {
+            if (!plan.retry) done();
+            addLiveLog('info', `Skipped ${p.sym}: ${plan.skip}`);
+            continue;
+          }
+          // A trade the owner authorized by hand has been confirmed already.
+          if (loadLive().mode === 'confirm' && !p.meta?.authorized) { done(); requestConfirm(plan, p); continue; }
+          const claim = await claimTrade(p.id);
+          if (claim === 'unknown') { addLiveLog('info', `${p.sym}: could not check whether another device is placing this trade, so nothing was bought. Trying again on the next check.`); continue; }
+          done();
+          if (claim === 'taken') { addLiveLog('info', `${p.sym}: your other device is placing this trade — not bought again here.`); continue; }
           await placeEntry(c, plan);
         }
       }
@@ -424,7 +434,6 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
 // Size a live entry from a paper position. → plan or { skip: reason }
 function sizeEntry(p, acct) {
   const s = loadLive();
-  const rules = liveLimits(s);
   const day = dayKey(Date.now());
   const today = s.days[day];
   if (p.meta?.extra || p.meta?.setup === 'EMA recovery') return { skip: 'research signal only' };
@@ -435,21 +444,20 @@ function sizeEntry(p, acct) {
     return { skip: 'daily loss limit' };
   }
   const open = Object.values(s.positions);
-  if (open.length >= rules.maxPositions) return { skip: `already ${rules.maxPositions} live positions` };
-  if (open.filter((x) => x.sector === p.sector).length >= rules.maxPerSector) return { skip: `already ${rules.maxPerSector} live positions in this sector` };
   if (s.positions[p.sym]) return { skip: 'already held live' };
   const asset = p.asset ?? 'crypto';
   if (asset === 'stock' && !latestMarketOpen) return { skip: 'the stock market is closed' };
   const price = latestPrices[p.sym];
-  if (!(price > 0)) return { skip: 'missing current quote' };
+  if (!(price > 0)) return { skip: 'no current price — trying again on the next check', retry: true };
   // Dip buys fill on paper at their limit; if the price has since bounced, do not chase it live.
   if (price > p.entry * (1 + MAX_ENTRY_DRIFT)) return { skip: `price ${px(price)} is more than ${(MAX_ENTRY_DRIFT * 100).toFixed(0)}% above the desk's entry ${px(p.entry)} — not chasing` };
   const stopPct = (price - p.stop) / price;
   if (!(stopPct > 0)) return { skip: 'price is already at or below the stop' };
-  const sizeUsd = liveBudget(acct, open, latestPrices, p, price, rules);
-  if (sizeUsd < 1) return { skip: 'pending order or insufficient cash, exposure or risk capacity' };
+  if (open.some((x) => x.status === 'pending')) return { skip: 'an earlier buy is still being confirmed — trying again on the next check', retry: true };
+  const sizeUsd = liveBudget(acct, open, p, price);
+  if (sizeUsd < 1) return { skip: 'not enough cash on Coinbase' };
   return {
-    sym: p.sym, asset, sector: p.sector ?? 'crypto', sectorLabel: p.meta?.sectorLabel, price, stop: p.stop, stopPct,
+    sym: p.sym, paperId: p.id, asset, sector: p.sector ?? 'crypto', sectorLabel: p.meta?.sectorLabel, price, stop: p.stop, stopPct,
     exitLevel: p.meta?.exitLevel ?? null, sizeUsd,
     clientOrderId: `pp-${String(p.id).replace(/[^A-Za-z0-9]/g, '').slice(-24)}`,
   };
@@ -475,6 +483,8 @@ function requestConfirm(plan, paper) {
     const c = client();
     const checked = sizeEntry(paper, await readAccount(c));
     if (checked.skip) { addLiveLog('confirm', `Skipped ${plan.sym}: ${checked.skip}`); return; }
+    const claim = await claimTrade(paper.id);
+    if (claim !== 'mine') { addLiveLog('confirm', `${plan.sym}: ${claim === 'taken' ? 'your other device already placed this trade' : 'could not check whether another device already placed this trade'} — not placed here.`); return; }
     await placeEntry(c, { ...checked, sizeUsd: Math.min(plan.sizeUsd, checked.sizeUsd) });
   })).catch(() => addLiveLog('error', 'Could not complete the confirmed entry. Check order status.'));
 }

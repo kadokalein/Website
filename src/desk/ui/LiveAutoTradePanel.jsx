@@ -6,8 +6,8 @@ import { ADMIN_EMAIL } from '../../lib/supabase';
 import { loadKeys, loadProxyPref } from '../../lib/coinbaseKeys';
 import { onPendingConfirmations, pendingConfirmations, respondToConfirmation } from '../../lib/notify';
 import { useDesk } from '../DeskProvider';
-import { loadLive, onLive, setMode, saveLive } from '../live/liveStore';
-import { closeLivePosition, LIVE_RULES, liveLimits } from '../live/liveTrader';
+import { loadLive, onLive, setMode } from '../live/liveStore';
+import { closeLivePosition, LIVE_RULES } from '../live/liveTrader';
 import NotificationSettings from './NotificationSettings';
 import { Badge, Card, SectionLabel, CoinChip, BTN } from './atoms';
 import { fmtUsd, fmtPrice, fmtPct, timeAgo } from './format';
@@ -21,16 +21,16 @@ const MODES = [
   { id: 'confirm', label: 'Auto Trade W/Confirmations' },
 ];
 
-const riskText = rules => [
+const RISK_TEXT = [
   'This places REAL orders on Coinbase with your money.',
-  `Estimated stop risk up to ${rules.riskPerTradePct}% of your Coinbase balance. Up to ${rules.maxPositionPct}% per position and ${rules.maxInvestedPct}% invested. Gaps and unfilled stops can cause larger losses. At most ${rules.maxPositions} positions (${rules.maxPerSector} per sector); no new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
+  `One trade can use up to ${LIVE_RULES.maxPositionPct}% of your Coinbase balance, sized to lose about 1% of it at the stop. There is no limit on trades per day, open positions or trades in one sector, so your whole balance can be invested at once. Gaps and unfilled stops can cause larger losses. No new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
   IS_NATIVE
     ? 'It copies the Trading Desk\'s paper decisions, and runs only while this app is open on screen — iPhone pauses apps in the background. Keep the phone on a charger with the app open (and "Keep the screen on" switched on).'
     : 'It copies the Trading Desk\'s paper decisions, and runs only while this site is open in a browser on this computer with the local proxy running.',
   IS_NATIVE
     ? 'Coinbase has no stop orders for stocks, so the bot watches stock stops itself during market hours — if the app is closed, stock positions have no stop.'
     : 'Coinbase has no stop orders for stocks, so the bot watches stock stops itself during market hours — keep the site open on trading days.',
-  'Turn automatic trading on in ONE place only (this phone or the website, not both): each keeps its own records, so two copies would buy twice.',
+  'If it is on in more than one place, each trade is still bought only once, by whichever device gets to it first. That device must stay open to manage the trade, so one always-open device is best.',
   'Past results do not guarantee future results. Continue?',
 ].join('\n\n');
 
@@ -56,12 +56,11 @@ export default function LiveAutoTradePanel() {
   const ready = isAdmin && keys?.apiKey && proxyOn;
   const native = useSyncExternalStore(onNativeSettings, nativeSettings, nativeSettings);
 
-  const rules = liveLimits(live);
   function choose(mode) {
     if (mode === live.mode) return;
     if (mode !== 'off') {
       if (!ready) return;
-      if (!window.confirm(riskText(rules))) return;
+      if (!window.confirm(RISK_TEXT)) return;
     }
     setMode(mode, mode === 'off' ? user?.email ?? null : user?.email ?? 'admin');
   }
@@ -81,13 +80,8 @@ export default function LiveAutoTradePanel() {
         </p>
       </div>
       <div className="rounded-xl bg-black/20 p-4 text-sm">
-        <label className="flex gap-2 items-center font-medium">
-          <input type="checkbox" checked={live.expanded === true} disabled={!isAdmin || live.mode !== 'off'}
-            onChange={e => saveLive({ expanded: e.target.checked })} />
-          Expanded live limits
-        </label>
-        <p className="mt-2">{rules.maxPositionPct}% per position · {rules.maxInvestedPct}% invested · {rules.maxPositions} positions</p>
-        <p className="mt-1 text-xs text-slate-400">Change only when off. Estimated stop risk up to {rules.riskPerTradePct}% on confirmed trends, 1% otherwise. Combined limit 3%. Higher exposure can increase losses.</p>
+        <p>Up to {LIVE_RULES.maxPositionPct}% of your balance per trade · no limit on trades per day, open positions or sectors</p>
+        <p className="mt-1 text-xs text-slate-400">The same rules as the paper account. Each trade is sized to lose about 1% of your balance at its stop, up to {LIVE_RULES.riskPerTradePct}% on confirmed trends. No new buys after a {LIVE_RULES.dailyLossPct}% loss in a day.</p>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
@@ -118,7 +112,7 @@ export default function LiveAutoTradePanel() {
                   onChange={(e) => saveNativeSettings({ keepAwake: e.target.checked })} />
                 <span><span className="text-white font-medium">Keep the screen on while the app is open.</span> iPhone pauses apps that are not on screen, so the desk and automatic trading only run while this app is open. Leave the phone on a charger.</span>
               </label>
-              <p className="text-[11px] text-yellow-300">Run automatic trading on one device only — this phone or the website. Each keeps its own records, so two copies would place the same trades twice.</p>
+              <p className="text-[11px] text-yellow-300">Each trade is bought by one device only, even if the website is open too. The device that bought it has to stay open to manage it.</p>
             </div>
           )}
         </div>

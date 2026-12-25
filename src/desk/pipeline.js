@@ -1,4 +1,5 @@
-import { budget, confirmedTrend, independent, STANDARD } from './engine/budget.js';
+import { budget, confirmedTrend, independent, trendMultiplier } from './engine/budget.js';
+import { waitingTrades } from './engine/waiting.js';
 // The Trading Desk pipeline: Briefing → Scout → Analyst → paper execution.
 // Pure functions so the browser and the backtest run exactly the same logic.
 //
@@ -163,6 +164,21 @@ export function analyzeGroup({ now, group, account, watch = {}, external = {}, l
   return { brief, reads, scouts, analyses, closed, watch: nextWatch, radar };
 }
 
+// How much the desk would put into one approved trade right now.
+function sizeOf({ account, prices, group, brief, read, a, config, extra = false }) {
+  const fees = group.fees ?? config.fees;
+  const confirmed = confirmedTrend(read.d1, brief, a);
+  const riskMult = (extra ? 0.5 : 1) * (group.riskMult ?? 1) * (a.riskMult ?? 1);
+  const invested = Object.values(account.positions).reduce((sum, p) =>
+    sum + p.qty * (prices[p.sym] ?? p.lastPrice ?? p.entry), 0);
+  const sizeUsd = budget({ equity: equity(account, prices), cash: account.cash, invested,
+    openRisk: openRiskUsd(account), entry: a.plan.entry, stop: a.plan.stop, rules: config.risk,
+    costs: 2 * (fees.taker + fees.slippage),
+    multiplier: riskMult * trendMultiplier(confirmed, config.risk),
+    cap: Math.min(group.maxPositionPct ?? Infinity, config.risk.maxPositionPct) });
+  return { sizeUsd, confirmed, riskMult, fees };
+}
+
 // Execute approvals from every group against the shared account, best-ranked first.
 //   results:    [{ group, analyses, reads }] from analyzeGroup
 //   holds:      { all: reason|null, groups: { id: reason }, syms: { SYM: reason } } — no new entries
@@ -191,24 +207,14 @@ export function executeApprovals({ now, account, results, livePrices = {}, price
     const limits = extra ? { ...config.risk, maxPerSector: 3 } : config.risk;
     const block = entryBlock(account, now, prices, limits, group.id);
     if (block) { a.note = `Approved but not taken: ${block}${diversified ? ' · Lower correlation with both holdings (research only)' : ''}`; continue; }
-    const fees = group.fees ?? config.fees;
-    const riskMult = (extra ? 0.5 : 1) * (group.riskMult ?? 1) * (a.riskMult ?? 1);
-    const rules = config.risk;
-    const invested = Object.values(account.positions).reduce((sum, p) =>
-      sum + p.qty * (prices[p.sym] ?? p.lastPrice ?? p.entry), 0);
-    const sizeUsd = budget({ equity: equity(account, prices), cash: account.cash, invested,
-      openRisk: openRiskUsd(account), entry: a.plan.entry, stop: a.plan.stop, rules,
-      costs: 2 * (fees.taker + fees.slippage),
-      multiplier: riskMult * (confirmed ? 1 : Math.min(1, STANDARD.riskPerTradePct / rules.riskPerTradePct)),
-      cap: Math.min(group.maxPositionPct ?? Infinity, group.kind === 'stock' && (!confirmed || riskMult < 1)
-        ? 20 : confirmed ? rules.maxPositionPct : STANDARD.maxPositionPct) });
+    const { sizeUsd, riskMult, fees } = sizeOf({ account, prices, group, brief, read, a, config, extra });
     const pos = openPosition(account, {
       sym: a.sym, dir: a.dir, entry: a.plan.entry, stop: a.plan.stop, sizeUsd, asset: group.kind, sector: group.id,
       trailAtr: a.plan.trailAtr ?? null, breakevenR: a.plan.breakevenR ?? null,
       target: a.plan.target ?? null, exitPlan: a.plan.exitPlan ?? null,
       meta: { confirmed, riskMult, extra, setup: a.setupLabel ?? (a.dir > 0 ? 'Breakout' : 'Breakdown'), checklist: a.checklist, summary: a.summary, exitLevel: a.plan.exitLevel, sectorLabel: group.label },
     }, now, fees);
-    if (!pos) { a.note = 'Less than $10 available under cash, exposure or stop-risk limits'; continue; }
+    if (!pos) { a.note = 'Approved but not taken: less than $10 of cash is available'; continue; }
     pos.signalBar = bar;
     account.signals[a.sym] = bar;
     a.note = `Opened ${a.dir > 0 ? 'long' : 'short'} — $${sizeUsd.toFixed(0)}`;
@@ -233,9 +239,16 @@ export function runDesk({ now, account, groups, watch = {}, external = {}, liveP
   }));
   const opened = executeApprovals({ now, account, results, livePrices, prices, holds, config });
   markDay(account, now, prices);
+  const waiting = waitingTrades({
+    results, account, livePrices,
+    analyzeAt: (r, candidate, price) => (RULES[r.group.kind] ?? CRYPTO_RULES).analyze({
+      sym: candidate.sym, read: r.reads[candidate.sym], brief: r.brief, candidate, reads: r.reads, livePrice: price, group: r.group, config, external,
+    }),
+    sizeOf: (r, a) => sizeOf({ account, prices, group: r.group, brief: r.brief, read: r.reads[a.sym], a, config }),
+  });
   return {
     groups: results.map(({ group, brief, scouts, analyses, closed, watch: w, reads, radar }) => ({ id: group.id, label: group.label, kind: group.kind, brief, scouts, analyses, closed, watch: w, reads, radar })),
-    opened,
+    opened, waiting,
     closed: results.flatMap((r) => r.closed),
   };
 }

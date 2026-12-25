@@ -21,7 +21,8 @@ const DECISIONS = {
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const pnlTone = (v) => (!isNum(v) || v === 0 ? 'text-[#8b949e]' : v > 0 ? 'text-green-400' : 'text-red-400');
 
-function Mark({ pass }) {
+function Mark({ pass, waiting }) {
+  if (waiting) return <span className="mt-0.5 w-4 h-4 rounded-full flex-shrink-0 inline-flex items-center justify-center bg-yellow-500/15 text-yellow-400 text-[10px] leading-none">…<span className="sr-only">Waiting:</span></span>;
   return (
     <span className={`mt-0.5 w-4 h-4 rounded-full flex-shrink-0 inline-flex items-center justify-center ${pass ? 'bg-green-500/15 text-green-400' : 'bg-red-500/15 text-red-400'}`}>
       <svg viewBox="0 0 12 12" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -32,7 +33,7 @@ function Mark({ pass }) {
   );
 }
 
-function Checklist({ title, hint, items }) {
+export function Checklist({ title, hint, items }) {
   const list = items ?? [];
   const passed = list.filter((c) => c.pass).length;
   return (
@@ -46,7 +47,7 @@ function Checklist({ title, hint, items }) {
         <ul className="space-y-2">
           {list.map((c) => (
             <li key={c.name} className="flex items-start gap-2">
-              <Mark pass={c.pass} />
+              <Mark pass={c.pass} waiting={c.waiting} />
               <div className="min-w-0">
                 <div className="text-xs text-white">{c.name}</div>
                 {c.detail && <div className="text-[11px] text-[#8b949e] leading-relaxed break-words">{c.detail}</div>}

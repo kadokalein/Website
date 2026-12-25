@@ -77,7 +77,7 @@ function baseUrl() {
 }
 function siteOrigin() {
   return typeof location !== 'undefined' && location.origin && location.origin !== 'null'
-    ? location.origin : 'https://kadokalein.github.io';
+    ? location.origin : 'https://pprograms.com';
 }
 function deskUrl() {
   if (IS_NATIVE) return pageLink('#/desk');

@@ -8,7 +8,7 @@ export const IS_NATIVE = Capacitor.isNativePlatform();
 export const IS_IOS_APP = IS_NATIVE && Capacitor.getPlatform() === 'ios';
 
 // The public website, for links that have to work outside the app.
-export const PUBLIC_SITE = 'https://kadokalein.github.io/Website/';
+export const PUBLIC_SITE = 'https://pprograms.com/';
 
 // URL scheme registered in ios/App/App/Info.plist (CFBundleURLTypes). Opening
 // prometheaprograms://open/#/desk opens the app on the Trading Desk.

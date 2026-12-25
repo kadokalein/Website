@@ -10,6 +10,7 @@ import AnalystReports from '../desk/ui/AnalystReports';
 import RadarPanel from '../desk/ui/RadarPanel';
 import DeskGuide from '../desk/ui/DeskGuide';
 import DeskChart from '../desk/ui/DeskChart';
+import WaitingTrades from '../desk/ui/WaitingTrades';
 import example from '../desk/ui/dogeReplay.json';
 import { FOUR } from '../desk/engine/rebound';
 import './TradingDesk.css';
@@ -203,6 +204,7 @@ export default function TradingDesk(){
             <button className="td-link" onClick={()=>setTab('DOGE replay')}>Replay December 16 →</button>
           </aside>
         </section>
+        <WaitingTrades/>
         <Explorer groups={groups} flags={flags} selected={selected} pick={pick} filter={filter} setFilter={setFilter}/>
       </>}
       {tab==='Research' && <><div className="td-steps">{Object.keys(reports).map(t=><button key={t} aria-pressed={report===t} onClick={()=>select(t)}>{t}</button>)}</div><Report/></>}

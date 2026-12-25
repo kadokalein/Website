@@ -196,14 +196,13 @@ function ClosedTrades({ trades }) {
 function Settings({ settings, risk, actions }) {
   const rules = [
     ['Estimated stop risk', `1% normally, up to ${risk.riskPerTradePct}% on confirmed trends`],
-    ['Maximum invested', `${risk.maxInvestedPct}% across positions at entry`],
-    ['Max position size', `${risk.maxPositionPct}% of equity`],
-    ['Max open positions', String(risk.maxPositions)],
-    ['Max positions per sector', String(risk.maxPerSector ?? 2)],
-    ['Stocks', '20% normally, 25% on confirmed trends. Pharma stays capped at 20% with half the risk budget'],
-    ['Max new trades per day', String(risk.maxNewTradesPerDay)],
+    ['Largest single trade', `${risk.maxPositionPct}% of the portfolio, if the cash is there. Trades with a wide stop are smaller`],
+    ['Trades per day', 'No limit'],
+    ['Open positions', 'No limit'],
+    ['Per sector', 'No limit — it can all go to one sector'],
+    ['Pharma', 'Half the risk budget, because FDA news can gap these stocks'],
     ['Daily loss limit', `${risk.dailyLossLimitPct}% — no new entries for the rest of the day`],
-    ['Max open risk', `${risk.maxOpenRiskPct}% of equity across all open stops`],
+    ['Live trading', 'The same rules, applied to your Coinbase balance'],
   ];
 
   function handleReset() {
@@ -360,7 +359,7 @@ export default function PaperTrading() {
         <Card className="overflow-hidden">
           <div className="px-4 py-3 border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold">
-              Open positions <span className="text-[#8b949e] font-normal">({positions.length}/{risk.maxPositions})</span>
+              Open positions <span className="text-[#8b949e] font-normal">({positions.length})</span>
             </div>
           </div>
           {positions.length === 0 ? (

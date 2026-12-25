@@ -26,7 +26,7 @@ function History({ rows, label }) {
 }
 
 export function Allocation({ portfolio = false }) {
-  const { state, summary, config, prices } = useDesk();
+  const { state, summary, prices } = useDesk();
   const { account } = state;
   const invested = Object.values(account.positions).reduce((sum,p) => sum + p.qty * (prices[p.sym] ?? p.lastPrice ?? p.entry),0);
   const pct = n => summary.equity > 0 ? n * 100 / summary.equity : 0;
@@ -34,10 +34,9 @@ export function Allocation({ portfolio = false }) {
     <div className="flex items-center justify-between"><h2 className="eyebrow">Paper portfolio</h2>{portfolio ? <span className="muted">{Object.keys(account.positions).length} open</span> : <Link className="accent text-sm" to="/paper">Details ↗</Link>}</div>
     <div><strong className="figure">{fmtUsd(summary.equity)}</strong>
       <div className="muted mt-1">{fmtPct(summary.totalPct,2)} since inception</div></div>
-    {[[ 'Invested', pct(invested), config.risk.maxInvestedPct ],['Estimated stop risk', pct(openRiskUsd(account)), config.risk.maxOpenRiskPct ]].map(([title,value,max]) =>
-      <div key={title}><div className="flex justify-between gap-3 text-sm"><span>{title}</span><span>{value.toFixed(2)}% <span className="muted">/ {max}%</span></span></div>
-        <div className="meter"><div style={{width:Math.min(100,value/max*100)+'%'}}/></div>
-      </div>)}
+    <div><div className="flex justify-between gap-3 text-sm"><span>Invested</span><span>{pct(invested).toFixed(1)}%</span></div>
+      <div className="meter"><div style={{width:Math.min(100,pct(invested))+'%'}}/></div></div>
+    <div className="flex justify-between gap-3 text-sm"><span>Lost if every stop is hit</span><span>about {pct(openRiskUsd(account)).toFixed(1)}%</span></div>
     <Link to="/desk" className="desk-link">Review trading decisions <span>→</span></Link>
   </section>;
 }
