@@ -13,7 +13,7 @@
 // in-time reply from the phone or a click on the site itself. Anything else, including
 // silence until the time limit, is 'timeout', which callers must treat as "no trade".
 
-import { IS_NATIVE, APP_SCHEME, pageLink } from './platform.js';
+import { IS_NATIVE, APP_SCHEME, nativeRequest, pageLink } from './platform.js';
 
 const STORAGE = 'pp_notify_v1';
 const NTFY = 'https://ntfy.sh';
@@ -307,12 +307,17 @@ function describeNtfyError(status, data) {
   return `ntfy.sh did not accept the alert (error ${status}${why}).`;
 }
 
-// Header-less JSON POST to the server root: a CORS "simple request", so no preflight.
-async function publish(payload) {
+// On the website: a header-less JSON POST to the server root, a CORS "simple request", so no preflight.
+// In the iPhone app iOS sends it: the web view reports any reply it may not read as "Load failed",
+// which hides the reason (a rate limit, for example).
+export async function publish(payload) {
   try {
-    const res = await fetch(`${NTFY}/`, { method: 'POST', body: JSON.stringify(payload) });
+    const body = JSON.stringify(payload);
+    const res = IS_NATIVE
+      ? await nativeRequest(`${NTFY}/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+      : await fetch(`${NTFY}/`, { method: 'POST', body });
     let data = null;
-    try { data = await res.json(); } catch { data = null; }
+    try { data = IS_NATIVE ? JSON.parse(res.text) : await res.json(); } catch { data = null; }
     if (!res.ok) return { ok: false, error: describeNtfyError(res.status, data), data };
     return { ok: true, data };
   } catch {
