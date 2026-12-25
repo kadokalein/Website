@@ -25,14 +25,16 @@ const DROP_RESPONSE_HEADERS = new Set([
 ]);
 
 // Web pages allowed to use this proxy.
-// An owner may explicitly select ONE hosted HTTPS site at launch.
+// By default only the owner's site; an owner may instead select ONE other hosted HTTPS site at launch.
 // Never infer permission from the request's Origin header.
-const chosen = process.argv[2] || 'https://kadokalein.github.io';
-const site = new URL(chosen);
-if (site.protocol !== 'https:' || site.origin !== chosen || site.hostname.includes('*')) {
-  throw new Error('Specify the exact HTTPS origin without a path or trailing slash.');
+const chosen = process.argv[2] ? [process.argv[2]] : ['https://pprograms.com', 'https://www.pprograms.com'];
+for (const origin of chosen) {
+  const site = new URL(origin);
+  if (site.protocol !== 'https:' || site.origin !== origin || site.hostname.includes('*')) {
+    throw new Error('Specify the exact HTTPS origin without a path or trailing slash.');
+  }
 }
-const ALLOWED_ORIGINS = new Set([site.origin]);
+const ALLOWED_ORIGINS = new Set(chosen);
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
 function allowedOrigin(origin) {
@@ -127,7 +129,7 @@ http.createServer((req, res) => {
     upstream.end(body);
   });
 }).listen(PORT, '127.0.0.1', () => {
-  console.log('  Allowed hosted site:', site.origin);
+  console.log('  Allowed hosted site:', chosen.join(', '));
   console.log(`✓ Coinbase CORS proxy running at http://localhost:${PORT}`);
   console.log(`  Forwarding → https://${TARGET_HOST}`);
   console.log(`  Health check: http://localhost:${PORT}/health`);
