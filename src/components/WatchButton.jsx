@@ -1,5 +1,5 @@
 import { useAuth } from '../hooks/useAuth';
-import { useWatchlist } from '../context/WatchlistContext';
+import { useWatchlist } from '../context/watchlist';
 
 export default function WatchButton({ symbol, className = '' }) {
   const { user } = useAuth();

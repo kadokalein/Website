@@ -1,3 +1,4 @@
+import { ordinal } from '../utils/ordinal';
 import { Link } from 'react-router-dom';
 import { useCoinData } from '../hooks/useCryptoData';
 import { computeRunScore } from '../utils/scoring';
@@ -156,7 +157,7 @@ export default function CoinCard({ symbol, name, color, timeframe }) {
               <MetricRow
                 label="ATR (14)"
                 value={formatPrice(data.atr)}
-                subtext={`${data.atrPercentile.toFixed(0)}th pct`}
+                subtext={`${ordinal(data.atrPercentile)} pct`}
                 highlight={
                   data.atrPercentile > 80 ? 'text-red-400' :
                   data.atrPercentile < 20 ? 'text-green-400' :
@@ -170,7 +171,7 @@ export default function CoinCard({ symbol, name, color, timeframe }) {
                 subtext={
                   data.isCompressed
                     ? '⚠ compressed'
-                    : `${data.bbwPercentile.toFixed(0)}th pct`
+                    : `${ordinal(data.bbwPercentile)} pct`
                 }
                 highlight={data.isCompressed ? 'text-yellow-400' : 'text-white'}
               />

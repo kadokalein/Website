@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useWatchlist } from '../context/WatchlistContext';
+import { useWatchlist } from '../context/watchlist';
 import { findCoin } from '../constants';
 import CoinCard from '../components/CoinCard';
 import TimeframeToggle from '../components/TimeframeToggle';
@@ -9,7 +9,7 @@ import AppNav from '../components/AppNav';
 
 export default function Watchlist() {
   const { user, loading: authLoading } = useAuth();
-  const { symbols, loading: listLoading } = useWatchlist();
+  const { symbols, loading: listLoading, error, reload } = useWatchlist();
   const [timeframe, setTimeframe] = useState('4H');
 
   // Still determining auth state
@@ -61,19 +61,24 @@ export default function Watchlist() {
       <AppNav subRow={<TimeframeToggle value={timeframe} onChange={setTimeframe} />} />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <h1 className="text-white font-semibold text-sm flex items-center gap-1.5">
+        <div className="flex flex-col items-center gap-1 mb-5">
+          <h1>
             <span className="text-yellow-300">★</span> Watchlist
           </h1>
           <span className="text-xs text-[#484f58]">{coins.length} coin{coins.length !== 1 ? 's' : ''}</span>
         </div>
+        {error && (
+          <div role="alert" className="mb-4 text-center text-sm text-amber-300">
+            {error} <button className="underline" onClick={reload}>Reload</button>
+          </div>
+        )}
         {listLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="rounded-xl border border-[#30363d] bg-[#161b22] min-h-[440px] animate-pulse" />
             ))}
           </div>
-        ) : coins.length === 0 ? (
+        ) : coins.length === 0 ? !error && (
           <div className="text-center py-24">
             <div className="text-5xl mb-5 text-[#30363d]">☆</div>
             <div className="text-white font-semibold mb-2">Your watchlist is empty</div>

@@ -62,15 +62,13 @@ export default function PriceChart({ candles, interval = '1d', color = '#58a6ff'
     return <div className="flex items-center justify-center h-[240px] text-[#484f58] text-sm">Loading chart…</div>;
   }
 
-  const xInterval = Math.max(1, Math.floor(data.length / 6));
-
   const handleClick = () => {
     if (coinSymbol) navigate(`/coin/${coinSymbol}/chart?tf=${timeframe || '1D'}`);
   };
 
   return (
     <div
-      className="relative cursor-pointer group"
+      className="relative cursor-pointer group overflow-hidden"
       onClick={handleClick}
       title="Tap to open full chart"
     >
@@ -81,7 +79,7 @@ export default function PriceChart({ candles, interval = '1d', color = '#58a6ff'
         </div>
       </div>
       {/* Always-visible tap hint on mobile */}
-      <div className="absolute bottom-1 left-1/2 -translate-x-1/2 z-10 sm:hidden pointer-events-none">
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 z-10 sm:hidden pointer-events-none">
         <div className="bg-[#161b22]/80 border border-[#30363d] rounded px-2 py-0.5 text-[9px] text-[#484f58]">
           tap for full chart
         </div>
@@ -90,7 +88,7 @@ export default function PriceChart({ candles, interval = '1d', color = '#58a6ff'
       <ResponsiveContainer width="100%" height={240}>
         <ComposedChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="2 8" stroke="#21262d" vertical={false} />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#484f58' }} interval={xInterval} axisLine={false} tickLine={false} />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#484f58' }} interval="preserveStartEnd" minTickGap={28} axisLine={false} tickLine={false} />
           <YAxis tick={{ fontSize: 9, fill: '#484f58' }} tickFormatter={fmtPrice} domain={['auto', 'auto']} axisLine={false} tickLine={false} width={48} />
           <Tooltip content={<CustomTooltip />} />
           <Line name="BB Upper" type="monotone" dataKey="bbUpper"  stroke="#30363d" strokeWidth={1} dot={false} strokeDasharray="3 3" connectNulls />

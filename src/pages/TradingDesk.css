@@ -2,6 +2,8 @@
 .td small,.td aside p,.td footer {color:#a3b5c9;font-size:13px;line-height:1.55;font-weight:400;letter-spacing:0}
 .td-line,.td-buttons,.td-tabs,.td-steps,.td footer {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .td-line {justify-content:space-between}
+.td-line.td-head {flex-direction:column;justify-content:center;text-align:center;gap:16px}
+.td-head .td-buttons {justify-content:center}
 .td-head h1 {line-height:1.25;margin-bottom:4px}
 .td-buttons button,.td-steps button,.td-action {border-radius:10px;background:#172331;border:1px solid #2c3e52;padding:10px 15px;font-size:14px;font-weight:500}
 .td-buttons button:first-child,.td-action {color:#0b2424;background:#65e3c9;border-color:transparent}

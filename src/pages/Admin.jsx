@@ -215,8 +215,8 @@ export default function Admin() {
       <AppNav />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        <div className="flex items-center gap-2 mb-6">
-          <h1 className="text-white font-semibold text-sm">Admin</h1>
+        <div className="flex flex-col items-center gap-2 mb-6">
+          <h1>Admin</h1>
           {isDemo && <span className="text-[10px] bg-yellow-500/15 text-yellow-400 border border-yellow-500/30 rounded px-1.5 py-0.5">Demo data</span>}
         </div>
         {!isAdmin ? (

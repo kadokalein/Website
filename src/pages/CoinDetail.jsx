@@ -1,3 +1,4 @@
+import { ordinal } from '../utils/ordinal';
 import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useCoinData } from '../hooks/useCryptoData';
@@ -56,7 +57,7 @@ export default function CoinDetail() {
             <WatchButton symbol={symbol} />
             <Link
               to={`/calculator/${symbol}`}
-              className="px-3 py-1.5 rounded-md bg-[#21262d] border border-[#30363d] text-sm text-[#8b949e] hover:text-white hover:border-[#58a6ff]/50 transition-all whitespace-nowrap"
+              className="px-3 py-1.5 rounded-md bg-[#21262d] border border-[#30363d] text-xs text-[#8b949e] hover:text-white hover:border-[#58a6ff]/50 transition-all whitespace-nowrap"
             >
               Calculator →
             </Link>
@@ -68,7 +69,7 @@ export default function CoinDetail() {
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-4">
 
         {/* Coin heading */}
-        <h1 className="flex items-center gap-2 min-w-0">
+        <h1 className="flex items-center justify-center gap-2 min-w-0">
           <CoinChip sym={coin.symbol} />
           <span className="font-semibold text-white">{coin.symbol}</span>
           <span className="text-[#8b949e] text-sm truncate">{coin.name}</span>
@@ -112,12 +113,12 @@ export default function CoinDetail() {
             <div className="rounded-xl border border-[#30363d] bg-[#161b22] p-4">
               <div className="text-[10px] font-semibold text-[#484f58] uppercase tracking-widest mb-2">Volatility</div>
               <MetricRow label="ATR (14)" value={formatPrice(data.atr)}
-                subtext={`${data.atrPercentile.toFixed(0)}th pct`}
+                subtext={`${ordinal(data.atrPercentile)} pct`}
                 highlight={data.atrPercentile > 80 ? 'text-red-400' : data.atrPercentile < 20 ? 'text-green-400' : 'text-[#58a6ff]'} />
               <MetricRow label="BB Width" value={`${data.bb.bbw.toFixed(1)}%`}
-                subtext={data.isCompressed ? '⚠ compressed' : `${data.bbwPercentile.toFixed(0)}th pct`}
+                subtext={data.isCompressed ? '⚠ compressed' : `${ordinal(data.bbwPercentile)} pct`}
                 highlight={data.isCompressed ? 'text-yellow-400' : 'text-white'} />
-              <div className="flex justify-between items-center py-[5px]">
+              <div className="flex flex-wrap justify-between items-center gap-x-3 py-[5px]">
                 <span className="text-[#8b949e] text-sm">Realized Vol</span>
                 <div className="flex items-center gap-2 font-mono text-xs">
                   <span className="text-[#484f58]">7d</span><span className="text-white">{hv(data.hv7)}</span>

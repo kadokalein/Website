@@ -339,8 +339,8 @@ export default function PaperTrading() {
 
       <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
         <h1>Paper portfolio</h1>
-        {sync.phase !== 'local' && <div role="status" className="text-sm text-blue-300">Admin · {sync.phase === 'saving' ? 'Saving…' : ['synced', 'conflict'].includes(sync.phase) ? `Synced · ${new Date(sync.time).toLocaleString()}` : 'Sync paused'}</div>}
-        <p className="muted">Simulated fills with estimated costs · {status.running ? 'Updating' : 'Last scan ' + timeAgo(status.lastRun)}</p>
+        {sync.phase !== 'local' && <div role="status" className="text-sm text-blue-300 text-center">Admin · {sync.phase === 'saving' ? 'Saving…' : ['synced', 'conflict'].includes(sync.phase) ? `Synced · ${new Date(sync.time).toLocaleString()}` : 'Sync paused'}</div>}
+        <p className="muted text-center">Simulated fills with estimated costs · {status.running ? 'Updating' : 'Last scan ' + timeAgo(status.lastRun)}</p>
         <div className="overview"><EquityHistory/><Allocation portfolio/></div>
         <details>
           <summary className="muted mb-3">Performance and daily results · {fmtUsd(account.cash)} cash</summary>
@@ -383,9 +383,9 @@ export default function PaperTrading() {
 
         <Settings settings={state.settings ?? {}} risk={risk} actions={actions} />
 
-        <section id="settings-stocks" className="scroll-mt-36 lg:scroll-mt-20"><StockDataSettings /></section>
+        <section id="settings-stocks" className="below-header"><StockDataSettings /></section>
         <SectorToggles settings={state.settings ?? {}} actions={actions} />
-        <section id="settings-notifications" className="scroll-mt-36 lg:scroll-mt-20"><NotificationSettings /></section>
+        <section id="settings-notifications" className="below-header"><NotificationSettings /></section>
       </main>
     </div>
   );

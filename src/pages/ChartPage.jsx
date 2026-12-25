@@ -34,6 +34,7 @@ export default function ChartPage() {
 
   const containerRef = useRef(null);
   const chartRef     = useRef(null);
+  const viewRef      = useRef(null); // { key, range }: what the user zoomed to, kept across refreshes
   const [crosshair, setCrosshair] = useState(null);
   const [chartErr, setChartErr]   = useState(null);
 
@@ -55,7 +56,7 @@ export default function ChartPage() {
     if (!candles?.length || !containerRef.current) return;
 
     if (chartRef.current) {
-      try { chartRef.current.remove(); } catch (_) {}
+      try { chartRef.current.remove(); } catch { /* already removed */ }
       chartRef.current = null;
     }
     setChartErr(null);
@@ -135,7 +136,7 @@ export default function ChartPage() {
         bbU.setData(bbs.map((b, i) => ({ time: Math.floor(candles[i + bbOffset].time / 1000), value: b.upper })));
         bbM.setData(bbs.map((b, i) => ({ time: Math.floor(candles[i + bbOffset].time / 1000), value: b.middle })));
         bbL.setData(bbs.map((b, i) => ({ time: Math.floor(candles[i + bbOffset].time / 1000), value: b.lower })));
-      } catch (_) { /* BB calc failed silently */ }
+      } catch { /* BB calc failed silently */ }
 
       // ── Crosshair → OHLCV bar ─────────────────────────────────────
       chart.subscribeCrosshairMove(param => {
@@ -145,11 +146,19 @@ export default function ChartPage() {
         if (cd) setCrosshair({ ...cd, volume: vd?.value });
       });
 
-      chart.timeScale().fitContent();
+      // New candles arrive every minute and rebuild the chart: keep the user's zoom and position.
+      const viewKey = `${symbol}|${timeframe}`;
+      const kept = viewRef.current?.key === viewKey ? viewRef.current.range : null;
+      if (kept) chart.timeScale().setVisibleRange(kept);
+      else chart.timeScale().fitContent();
+      chart.timeScale().subscribeVisibleTimeRangeChange((range) => {
+        if (range) viewRef.current = { key: viewKey, range };
+      });
 
-    } catch (err) {
+    } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the chart library is an external system; this reports its state
       setChartErr('Chart failed to load. Tap Back to return.');
-      if (chart) { try { chart.remove(); } catch (_) {} }
+      if (chart) { try { chart.remove(); } catch { /* already removed */ } }
       chartRef.current = null;
       return;
     }
@@ -164,10 +173,10 @@ export default function ChartPage() {
 
     return () => {
       ro.disconnect();
-      try { chartRef.current?.remove(); } catch (_) {}
+      try { chartRef.current?.remove(); } catch { /* already removed */ }
       chartRef.current = null;
     };
-  }, [candles]);
+  }, [candles, symbol, timeframe]);
 
   if (!coin) {
     return (
@@ -244,7 +253,7 @@ export default function ChartPage() {
       </div>
 
       {/* ── CHART ─────────────────────────────────────────────── */}
-      <div className="flex-1 relative" style={{ minHeight: 0 }}>
+      <div className="flex-1 relative overflow-hidden" style={{ minHeight: 0 }}>
         {(loading && !candles) && (
           <div className="absolute inset-0 flex items-center justify-center z-10 bg-[#0d1117]">
             <div className="w-8 h-8 border-2 border-[#30363d] border-t-[#58a6ff] rounded-full animate-spin" />

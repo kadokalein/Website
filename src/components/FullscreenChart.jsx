@@ -54,7 +54,7 @@ const CustomTooltip = ({ active, payload, label }) => {
   );
 };
 
-export default function FullscreenChart({ candles, interval = '1d', color = '#58a6ff', buyPrice, coinName, onClose }) {
+export default function FullscreenChart({ candles, interval = '1d', color = '#58a6ff', coinName, onClose }) {
   const data = buildChartData(candles, interval);
 
   useEffect(() => {

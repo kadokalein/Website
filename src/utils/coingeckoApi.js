@@ -15,7 +15,6 @@ const GECKO_IDS = {
   ENJ: 'enjincoin', FLOW: 'flow', KAVA: 'kava', CAKE: 'pancakeswap-token',
   MINA: 'mina-protocol', IMX: 'immutable-x', EGLD: 'elrond-erd-2',
   ZIL: 'zilliqa', CFX: 'conflux-token', ONE: 'harmony', ROSE: 'oasis-network',
-  BNB: 'binancecoin', SOL: 'solana',
 };
 
 export function geckoId(symbol) { return GECKO_IDS[symbol] ?? null; }

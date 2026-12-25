@@ -269,6 +269,7 @@ export default function LiveTrading() {
       />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <h1>Live trading</h1>
 
         {/* Warning banner */}
         <div className="rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 flex gap-3">
