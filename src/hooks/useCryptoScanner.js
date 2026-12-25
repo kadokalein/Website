@@ -21,31 +21,31 @@ export function useCryptoScanner(timeframe, topN = 6) {
     lastError: null,
   });
 
-  const timeframeRef = useRef(timeframe);
-  timeframeRef.current = timeframe;
-  const abortRef = useRef(false);
+  const run = useRef(0);
 
   const scan = useCallback(async () => {
-    abortRef.current = false;
-    setState(prev => ({ ...prev, scanning: true, scanned: 0, fetchErrors: 0, lastError: null }));
+    const id = ++run.current;
+    const tf = timeframe;
+    setState(prev => ({ ...prev, topCoins: prev.tf === tf ? prev.topCoins : [], tf, scanning: true, scanned: 0, fetchErrors: 0, lastError: null }));
 
     const scored = [];
     let errorCount = 0;
     let sampleError = null;
 
     for (let i = 0; i < SCAN_UNIVERSE.length; i += BATCH_SIZE) {
-      if (abortRef.current) return;
+      if (id !== run.current) return;
 
       const batch = SCAN_UNIVERSE.slice(i, i + BATCH_SIZE);
       const results = await Promise.allSettled(
         batch.map(async coin => {
-          const { candles, interval } = await fetchCandles(coin.symbol, timeframeRef.current);
+          const { candles, interval } = await fetchCandles(coin.symbol, tf);
           const analysis = analyzeCandles(candles, interval);
           const runScore = computeRunScore(analysis);
           return { ...coin, runScore, analysis };
         })
       );
 
+      if (id !== run.current) return;
       for (const r of results) {
         if (r.status === 'fulfilled') {
           scored.push(r.value);
@@ -62,7 +62,7 @@ export function useCryptoScanner(timeframe, topN = 6) {
       }
     }
 
-    if (abortRef.current) return;
+    if (id !== run.current) return;
 
     const topCoins = [...scored]
       .sort((a, b) => {
@@ -74,7 +74,7 @@ export function useCryptoScanner(timeframe, topN = 6) {
       .slice(0, topN);
 
     setState({
-      topCoins,
+      tf, topCoins,
       scanning: false,
       scanned: SCAN_UNIVERSE.length,
       total: SCAN_UNIVERSE.length,
@@ -82,16 +82,18 @@ export function useCryptoScanner(timeframe, topN = 6) {
       fetchErrors: errorCount,
       lastError: sampleError,
     });
-  }, [topN]);
+  }, [topN, timeframe]);
 
+  const cancelScan = useCallback(() => { run.current++; }, []);
   useEffect(() => {
-    scan();
+    const first = setTimeout(scan, 0);
     const timer = setInterval(scan, REFRESH_MS);
     return () => {
-      abortRef.current = true;
+      cancelScan();
+      clearTimeout(first);
       clearInterval(timer);
     };
-  }, [scan, timeframe]);
+  }, [scan, cancelScan]);
 
   return { ...state, refresh: scan };
 }

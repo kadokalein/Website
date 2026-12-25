@@ -39,7 +39,9 @@ function StepBody({ num, title, active, children }) {
 }
 
 function jumpTo(id) {
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const section = document.getElementById(id);
+  if (section) section.open = true;
+  section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // `targets` maps each agent step to the id of its section on the page.

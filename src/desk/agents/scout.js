@@ -49,6 +49,14 @@ function indicatorSnapshot(read) {
   };
 }
 
+// An intraday sell-off recovered by the daily close inside a broader uptrend.
+export function reclaim(d, brief) {
+  return brief.allowLong && brief.breadth >= 0.5 && (brief.fearGreed?.value ?? 50) < 80
+    && d.trend === 'up' && d.ret30 > 0 && d.bar.low < d.ema20 && d.bar.close > d.ema20
+    && d.bar.close <= d.rangeHigh && d.bar.close > d.prevClose && d.ibs >= 0.75
+    && d.volRatio >= 1.2 && d.bar.close - d.ema20 <= d.atr;
+}
+
 // read: readChart(...) for this asset. brief: buildBriefing(...).
 export function scout({ sym, read, brief, now }) {
   const base = { sym, time: now, price: read?.price ?? null, indicators: read ? indicatorSnapshot(read) : null, lines: read ? describeLines(read) : [] };
@@ -70,6 +78,12 @@ export function scout({ sym, read, brief, now }) {
       return { ...base, verdict: 'PASS', dir, level, reason: `${what} — ${why}` };
     }
     return { ...base, verdict: 'OPEN', dir, level, setup: brokeUp ? 'breakout' : 'breakdown', reason: what };
+  }
+
+  if (reclaim(d, brief)) {
+    return { ...base, verdict: 'WATCH', dir: 1, level: d.ema20, setup: 'reclaim',
+      reason: `Recovered the 20-day EMA on ${d.volRatio.toFixed(1)}× volume. Closed in the top quarter of the day.`,
+      trigger: `daily breakout above ${fmt(d.rangeHigh)} for normal entry`, expires: now + DAY };
   }
 
   // Not through the line yet — is it close enough that a break within a week is plausible?

@@ -45,6 +45,7 @@ const acct = newAccount(5000, data.BTC[0].time);
 let watch = {};
 const curve = [];
 let watchSaved = 0, watchTriggered = 0, scoutOpen = 0, rejected = 0;
+const skipped = {};
 const prevWatch = new Set();
 
 for (let i = 200; i < data.BTC.length - 1; i++) {
@@ -64,6 +65,11 @@ for (let i = 200; i < data.BTC.length - 1; i++) {
   for (const s of Object.keys(res.watch)) if (!prevWatch.has(s)) watchSaved++;
   prevWatch.clear(); Object.keys(res.watch).forEach((s) => prevWatch.add(s));
   rejected += res.analyses.filter((a) => a.decision === 'REJECT').length;
+  for (const a of res.analyses) {
+    if (a.decision === 'REJECT' || a.sizeUsd) continue;
+    const reason = a.note?.replace('Approved but not taken: ', '') ?? 'Other';
+    skipped[reason] = (skipped[reason] ?? 0) + 1;
+  }
   watch = res.watch;
 
   const closes = {};
@@ -73,7 +79,7 @@ for (let i = 200; i < data.BTC.length - 1; i++) {
 
 // ── Report ───────────────────────────────────────────────────────────────────
 const sum = summarize(acct);
-let peak = -Infinity, maxDd = 0;
+let peak = acct.startBalance, maxDd = 0;
 for (const p of curve) { peak = Math.max(peak, p.equity); maxDd = Math.max(maxDd, (peak - p.equity) / peak); }
 const pct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
 const d = (t) => new Date(t).toISOString().slice(0, 10);
@@ -85,10 +91,16 @@ const line = (label, trades) => {
 };
 
 console.log(`Trading Desk backtest  ${d(curve[0].t)} → ${d(curve.at(-1).t)}   coins: ${syms.join(' ')}`);
-console.log(`Fees: taker ${(config.fees.taker * 100).toFixed(2)}%  slippage ${(config.fees.slippage * 100).toFixed(2)}%   risk/trade ${config.risk.riskPerTradePct}%   shorts ${config.allowShorts ? 'on (paper)' : 'off'}`);
+console.log(`Fees: taker ${(config.fees.taker * 100).toFixed(2)}%  slippage ${(config.fees.slippage * 100).toFixed(2)}%   max risk/trade ${config.risk.riskPerTradePct}%   shorts ${config.allowShorts ? 'on (paper)' : 'off'}`);
 console.log(`\nStart $${acct.startBalance}  →  End $${sum.equity.toFixed(0)}  (${pct(sum.totalPct)})   max drawdown -${(maxDd * 100).toFixed(1)}%   fees paid $${sum.feesPaid.toFixed(0)}`);
 console.log(`Days: ${sum.greenDays} green / ${sum.redDays} red / ${sum.days.length - sum.greenDays - sum.redDays} flat (no position)`);
 console.log(`Scout: ${scoutOpen} open opportunities, ${watchSaved} saved for later (${watchTriggered} of those later triggered); Analyst rejected ${rejected}\n`);
+console.log('Skipped approvals', skipped);
+const first = data.BTC[index.BTC.get(curve[0].t)].open;
+const last = data.BTC[index.BTC.get(curve.at(-1).t)].close;
+const cost = config.fees;
+const btc = (last * (1-cost.slippage) * (1-cost.taker)) / (first * (1+cost.slippage) * (1+cost.taker));
+console.log('BTC buy and hold with same costs', pct((btc-1)*100));
 console.log(line('All', acct.trades));
 console.log(line('Longs', acct.trades.filter((x) => x.dir > 0)));
 console.log(line('Shorts', acct.trades.filter((x) => x.dir < 0)));

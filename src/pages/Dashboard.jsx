@@ -2,166 +2,75 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { COINS } from '../constants';
 import { useCryptoScanner } from '../hooks/useCryptoScanner';
-import CoinCard from '../components/CoinCard';
-import TimeframeToggle from '../components/TimeframeToggle';
+import { useCoinData } from '../hooks/useCryptoData';
+import { computeRunScore } from '../utils/scoring';
+import { fmtPrice, fmtPct } from '../desk/ui/format';
 import AppNav from '../components/AppNav';
-import { Card, BTN } from '../desk/ui/atoms';
+import WatchButton from '../components/WatchButton';
+import TimeframeToggle from '../components/TimeframeToggle';
+import { Market, Allocation } from '../components/Overview';
+
+function Snapshot({coin,timeframe,select}) {
+  const {symbol,name,color}=coin;
+  const {candles,data,error,refresh}=useCoinData(symbol,timeframe);
+  const values=candles?.slice(-30).map(c=>c.close) ?? [];
+  const low=Math.min(...values), range=Math.max(...values)-low;
+  const change=(values.at(-1)/values[0]-1)*100;
+  const signal=data && computeRunScore(data);
+  const points=values.map((v,i)=>[i*112/(values.length-1),36-(v-low)/(range||1)*32].join(',')).join(' ');
+  return <article className="panel snapshot">
+    <div className="flex items-center gap-3">
+      <span className="token" style={{color, backgroundColor:color+'20'}}>{symbol.slice(0,3)}</span>
+      <Link className="flex-1 hover:underline" to={'/coin/'+symbol}>{name} <span className="muted">{symbol}</span></Link>
+      <WatchButton symbol={symbol}/>
+    </div>
+    {error && <button className="text-amber-300 text-xs mt-4" onClick={refresh}>Refresh failed · Retry</button>}
+    {data ? <>
+      <button className="w-full flex items-center justify-between my-5 text-left gap-2" onClick={select} aria-label={'Show '+symbol+' on main chart'}>
+        <div><div className="text-2xl font-medium tracking-tight">{fmtPrice(values.at(-1))}</div>
+          <span className={change<0?'text-rose-300 text-xs':'accent text-xs'}>{fmtPct(change,2)} · 30 bars</span></div>
+        <svg viewBox="0 0 112 40" className="w-[35%]" aria-hidden="true"><polyline className="trace" points={points} fill="none" stroke={change<0?'#fb879c':'#45dfc2'} strokeWidth="2" strokeLinejoin="round"/></svg>
+      </button>
+      <div className="border-t border-slate-700/60 pt-3 flex justify-between muted">
+        <span>{({'BUY TRIGGERED':'Trigger met',WATCH:'Watch','NO SIGNAL':'No signal','LOW QUALITY':'Weak setup'})[signal.signal]} · {signal.score}/100</span>
+        <Link className="accent" to={'/coin/'+symbol}>Analysis ↗</Link>
+      </div></> : !error && <div className="placeholder"/>}
+  </article>;
+}
 
 export default function Dashboard() {
-  const [timeframe, setTimeframe] = useState('4H');
-  const [mode, setMode] = useState('scanner'); // 'scanner' | 'watchlist'
-  const { topCoins, scanning, scanned, total, lastUpdated: scanUpdated, refresh: rescan, fetchErrors, lastError } =
-    useCryptoScanner(timeframe, 6);
-
-  // If scan completed with 0 results (all API calls failed), fall back to the core 5 coins
-  const scanFailed = !scanning && topCoins.length === 0 && scanned > 0;
-  const coinsToShow    = mode === 'watchlist' ? COINS : (scanFailed ? COINS : topCoins);
-  const buyTriggered   = topCoins.filter(c => c.runScore?.signal === 'BUY TRIGGERED').length;
-  const watchCount     = topCoins.filter(c => c.runScore?.signal === 'WATCH').length;
-
-  return (
-    <div className="min-h-screen bg-[#0d1117] text-white">
-      <AppNav
-        subRow={
-          <>
-            <TimeframeToggle value={timeframe} onChange={setTimeframe} />
-            <div className="w-px h-5 bg-[#30363d] flex-shrink-0 hidden sm:block" />
-            <button
-              onClick={() => setMode(m => m === 'scanner' ? 'watchlist' : 'scanner')}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all flex-shrink-0 ${
-                mode === 'watchlist'
-                  ? 'bg-orange-500 text-white'
-                  : 'text-orange-400 bg-orange-500/10 border border-orange-500/25 hover:border-orange-400/50'
-              }`}
-            >
-              Core 5
-            </button>
-          </>
-        }
-      />
-
-      <main className="w-full px-4 sm:px-6 py-6">
-
-        {/* Trading Desk call-out */}
-        <Card className="mb-5 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <p className="text-sm text-[#8b949e]">
-            The scanner shows which coins look interesting right now. The Trading Desk decides whether any of them is actually worth a trade — and usually the answer is no.
-          </p>
-          <Link to="/desk" className={`${BTN} self-start sm:self-auto flex-shrink-0 whitespace-nowrap`}>Open Trading Desk</Link>
-        </Card>
-
-        {/* Scanner status banner */}
-        {mode === 'scanner' && (
-          <div className="mb-5 rounded-xl border border-[#30363d] bg-[#161b22] px-4 py-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-white flex items-center gap-2 flex-wrap">
-                  {scanning ? (
-                    <>
-                      <span className="inline-block w-3 h-3 rounded-full border-2 border-orange-400/30 border-t-orange-400 animate-spin flex-shrink-0" />
-                      Scanning {total} cryptos… {scanned}/{total}
-                    </>
-                  ) : scanFailed ? (
-                    <span className="text-red-400">
-                      Scanner unavailable — showing core coins
-                      {fetchErrors > 0 && <span className="text-[#484f58] font-normal"> ({fetchErrors}/{total} failed)</span>}
-                    </span>
-                  ) : topCoins.length > 0 ? (
-                    <>
-                      <span className="text-orange-400">▲</span>
-                      Top {topCoins.length} from {total} coins scanned
-                      {buyTriggered > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-green-500/15 text-green-300 text-[10px] font-semibold border border-green-500/30">
-                          {buyTriggered} BUY TRIGGERED
-                        </span>
-                      )}
-                      {watchCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-yellow-500/10 text-yellow-400 text-[10px] font-semibold border border-yellow-500/25">
-                          {watchCount} WATCH
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    'Scanning for run setups…'
-                  )}
-                </div>
-                <div className="text-[10px] text-[#484f58] mt-0.5">
-                  {scanning
-                    ? `Vol 35% · MACD 25% · RSI 20% · BB 10% · ATR 10% — analyzing ${total} coins`
-                    : scanFailed && lastError
-                      ? `Error: ${lastError}`
-                      : scanUpdated
-                        ? `Vol 35% · MACD 25% · RSI 20% · BB 10% · ATR 10% — updated ${scanUpdated.toLocaleTimeString()}`
-                        : 'Scored by ATR · RSI · MACD · Bollinger Bands · Volume'}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                {scanning ? (
-                  <div className="w-20 h-1.5 bg-[#30363d] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-orange-500 rounded-full transition-all duration-300"
-                      style={{ width: `${total > 0 ? (scanned / total) * 100 : 0}%` }}
-                    />
-                  </div>
-                ) : (
-                  <button
-                    onClick={rescan}
-                    className="text-[10px] text-[#484f58] hover:text-[#8b949e] transition-colors px-2 py-1 rounded border border-[#30363d] hover:border-[#484f58]">
-                    Rescan
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Coin grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-          {mode === 'scanner' && scanning && topCoins.length === 0 ? (
-            Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="rounded-xl border border-[#30363d] bg-[#161b22] min-h-[440px] animate-pulse" />
-            ))
-          ) : coinsToShow.length === 0 && scanning ? (
-            Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="rounded-xl border border-[#30363d] bg-[#161b22] min-h-[440px] animate-pulse" />
-            ))
-          ) : (
-            coinsToShow.map(coin => (
-              <CoinCard key={coin.symbol} symbol={coin.symbol} name={coin.name} color={coin.color} timeframe={timeframe} />
-            ))
-          )}
+  const [tf,setTf]=useState('4H');
+  const [core,setCore]=useState(false);
+  const [focus,setFocus]=useState('BTC');
+  const {topCoins, scanning, scanned, total, refresh, fetchErrors, lastUpdated}=useCryptoScanner(tf,6);
+  const failed=!scanning && !topCoins.length && scanned>0;
+  const coins=core || failed ? COINS : topCoins;
+  return <div className="min-h-screen">
+    <AppNav/>
+    <main className="mx-auto max-w-7xl px-4 sm:px-6 py-7 space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <h1>Market overview</h1><TimeframeToggle value={tf} onChange={setTf}/>
+      </div>
+      <div className="overview">
+        <Market key={focus+tf} symbol={focus} timeframe={tf}/><Allocation/>
+      </div>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div><h2 className="text-xl font-semibold">Crypto scanner</h2>
+          <p className="muted mt-1">{scanning ? 'Scanning '+scanned+' of '+total : failed ? 'Scan unavailable · showing core assets' : (scanned-fetchErrors)+' assets ranked · '+(lastUpdated?.toLocaleTimeString() ?? 'starting')}{fetchErrors>0 && ' · '+fetchErrors+' unavailable'}</p>
         </div>
-
-        {/* Guide */}
-        <div className="mt-6 rounded-xl border border-[#30363d] bg-[#161b22] p-4">
-          <h2 className="text-sm font-semibold text-white mb-3">Dashboard Guide</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-[#8b949e]">
-            <div className="space-y-1">
-              <div className="font-medium text-[#8b949e] mb-1">Volatility (ATR Percentile)</div>
-              <div>🟢 Low — ATR below 20th percentile</div>
-              <div>🟡 Medium — ATR 20th–80th percentile</div>
-              <div>🔴 High — ATR above 80th percentile</div>
-              <div className="pt-1 text-[#484f58]">Confirmed by BB Width &amp; Realized Volatility</div>
-            </div>
-            <div className="space-y-1">
-              <div className="font-medium text-[#8b949e] mb-1">Weighted Score (100 pts)</div>
-              <div>🔵 Volume anomaly — 35 pts (≥2× avg = full)</div>
-              <div>🔵 MACD momentum shift — 25 pts</div>
-              <div>🔵 RSI condition — 20 pts</div>
-              <div>🔵 Bollinger Band position — 10 pts</div>
-              <div>🔵 ATR compression — 10 pts</div>
-            </div>
-            <div className="space-y-1">
-              <div className="font-medium text-[#8b949e] mb-1">Signal Levels</div>
-              <div className="text-green-400">🟢 BUY TRIGGERED — score ≥80 + state change + volume</div>
-              <div className="text-yellow-400">🟡 WATCH — score 60–79, volume present</div>
-              <div className="text-[#8b949e]">⚪ LOW QUALITY — score 40–59</div>
-              <div className="text-[#484f58]">⬛ NO SIGNAL — score &lt;40</div>
-              <div className="pt-1 text-orange-400/80">Tap <span className="font-semibold">Core 5</span> for BTC · ETH · SOL · XRP · DOGE</div>
-            </div>
-          </div>
+        <div className="flex gap-3 items-center">
+          <div className="segment"><button aria-pressed={!core} onClick={()=>setCore(false)}>Top setups</button><button aria-pressed={core} onClick={()=>setCore(true)}>Core 5</button></div>
+          <button className="accent text-sm disabled:opacity-50" disabled={scanning} onClick={refresh}>↻ Rescan</button>
         </div>
-      </main>
-    </div>
-  );
+      </div>
+      {scanning && <div className="meter"><div style={{width:scanned/total*100+'%'}}/></div>}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {coins.length ? coins.map(coin=><Snapshot key={coin.symbol+tf} coin={coin} timeframe={tf} select={()=>{setFocus(coin.symbol);window.scrollTo({top:0});}}/>)
+          : [1,2,3].map(i=><div className="panel placeholder" key={i}/>)}
+      </div>
+      <details className="muted"><summary>How rankings work</summary>
+        <p className="mt-3">Volume contributes 35 points, MACD 25, RSI 20, Bollinger Bands 10 and ATR 10. Select a price to compare its chart above. Scanner scores can change during a candle. The desk runs separate daily checks before opening trades.</p>
+      </details>
+    </main>
+  </div>;
 }

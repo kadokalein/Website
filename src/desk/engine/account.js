@@ -1,3 +1,4 @@
+import { LIMITS } from './budget.js';
 // Paper account for the Trading Desk. Pure functions over a plain-JSON account so
 // the same code drives the browser (persisted to localStorage) and the backtest.
 //
@@ -10,13 +11,8 @@ export const DEFAULT_FEES = { taker: 0.009, maker: 0.005, slippage: 0.001 };
 export const STOCK_FEES = { taker: 0, maker: 0, slippage: 0.0005 };
 
 export const DEFAULT_RISK = {
-  riskPerTradePct: 1.0,     // % of equity lost if the stop is hit, fees included
-  maxPositionPct: 25,       // largest single position as % of equity
-  maxPositions: 3,
-  maxNewTradesPerDay: 2,
+  ...LIMITS,
   dailyLossLimitPct: 2.0,   // no new entries for the rest of the UTC day once down this much
-  maxOpenRiskPct: 3.0,      // sum of open stop-risk across positions
-  maxPerSector: 2,          // diversification: at most this many open positions in one sector
 };
 
 const DAY = 86_400_000;
@@ -48,7 +44,9 @@ export function equity(acct, prices = {}) {
 export function openRiskUsd(acct) {
   let r = 0;
   for (const pos of Object.values(acct.positions)) {
-    r += Math.max(0, pos.dir * (pos.entry - pos.stop)) * pos.qty;
+    const fees = pos.fees ?? DEFAULT_FEES;
+    r += Math.max(0, pos.dir * (pos.entry - pos.stop)) * pos.qty
+      + pos.entryFee + pos.qty * pos.stop * (fees.taker + fees.slippage);
   }
   return r;
 }
@@ -73,15 +71,17 @@ export function markDay(acct, time, prices) {
 export function entryBlock(acct, time, prices, risk = DEFAULT_RISK, sector = null) {
   const eq = equity(acct, prices);
   const d = ensureDay(acct, time, eq);
-  if (Object.keys(acct.positions).length >= risk.maxPositions) return `Max ${risk.maxPositions} open positions`;
+  // Limits set to null do not apply.
+  if (risk.maxPositions != null && Object.keys(acct.positions).length >= risk.maxPositions) return `Max ${risk.maxPositions} open positions`;
   if (sector && risk.maxPerSector) {
     const inSector = Object.values(acct.positions).filter((p) => (p.sector ?? 'crypto') === sector).length;
     if (inSector >= risk.maxPerSector) return `Already ${inSector} open position${inSector === 1 ? '' : 's'} in this sector (max ${risk.maxPerSector})`;
   }
-  if (d.newTrades >= risk.maxNewTradesPerDay) return `Daily limit of ${risk.maxNewTradesPerDay} new trades reached`;
+  if (risk.maxNewTradesPerDay != null && d.newTrades >= risk.maxNewTradesPerDay) return `Daily limit of ${risk.maxNewTradesPerDay} new trades reached`;
   const dayPnlPct = ((eq - d.startEquity) / d.startEquity) * 100;
-  if (dayPnlPct <= -risk.dailyLossLimitPct) return `Daily loss limit hit (${dayPnlPct.toFixed(1)}%) — standing down until tomorrow`;
-  if ((openRiskUsd(acct) / eq) * 100 >= risk.maxOpenRiskPct) return `Open risk already at ${risk.maxOpenRiskPct}% of equity`;
+  if (dayPnlPct <= -risk.dailyLossLimitPct) d.halted = true;
+  if (d.halted) return `Daily loss limit hit (${dayPnlPct.toFixed(1)}%) — standing down until tomorrow`;
+  if (risk.maxOpenRiskPct != null && (openRiskUsd(acct) / eq) * 100 >= risk.maxOpenRiskPct) return `Open risk already at ${risk.maxOpenRiskPct}% of equity`;
   return null;
 }
 
@@ -97,7 +97,7 @@ export function sizeForRisk(eq, cash, entry, stop, risk = DEFAULT_RISK, fees = D
 
 // plan: { sym, dir (+1 long / -1 short), entry, stop, target?, trailAtr?, sizeUsd, asset?, sector?, meta }
 export function openPosition(acct, plan, time, fees = DEFAULT_FEES) {
-  if (acct.positions[plan.sym] || plan.sizeUsd < 10) return null;
+  if (acct.positions[plan.sym] || !Number.isFinite(plan.sizeUsd) || plan.sizeUsd < 10) return null;
   const fill = plan.entry * (1 + plan.dir * fees.slippage);
   const fee = plan.sizeUsd * fees.taker;
   if (acct.cash < plan.sizeUsd + fee) return null;

@@ -1,3 +1,6 @@
+import { bitcoinBounce, reversalPlan } from './engine/reversalPlan.js';
+import { needsBounceScan, rebound, FOUR } from './engine/rebound.js';
+import { reviewSignals } from './engine/review.js';
 // Runs the Trading Desk for as long as any page of the site is open, and shares
 // its state with every page. All state lives in this browser (localStorage).
 //
@@ -19,15 +22,21 @@ import { notify } from '../lib/notify';
 import { pageLink } from '../lib/platform';
 import { runLiveCycle } from './live/liveTrader';
 import { loadLive } from './live/liveStore';
+import { liveEvents } from './live/follow';
+import { authorizeEntry } from './engine/waiting';
 import { closedOnly, readChart } from './chart/read';
 import { atrSeries, last } from './chart/ta';
 import { rsScore, dipCandidateRsi } from './agents/stocks';
 import { runDesk, DESK_CONFIG } from './pipeline';
 import { SECTORS, STOCK_SECTORS, MARKET_BENCHMARK, EXTRA_GAUGES, stockSymbols } from './universe';
 import { newAccount, stepPosition, closePosition, summarize, STOCK_FEES } from './engine/account';
+import { portfolioSync } from './portfolioSync';
+import { useAuth } from '../hooks/useAuth';
+import { ADMIN_EMAIL, supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'pp_desk_v1';
 const TICK_MS = 5 * 60_000;       // re-check prices, stops and signals
+const SYNC_MS = 15_000;           // look for changes saved by another device
 const BRIEFING_MS = 60 * 60_000;  // re-read news, Fear & Greed and the balance
 const LOG_MAX = 150;
 const STOCK_MIN_BARS = 200;       // the stock rules need a 200-day average
@@ -82,21 +91,37 @@ function migrate(s) {
   return null;
 }
 
-function loadState() {
+function loadState(storageKey = STORAGE_KEY) {
   try {
-    const s = migrate(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
+    const s = migrate(JSON.parse(localStorage.getItem(storageKey) ?? 'null'));
     if (s) return s;
   } catch { /* corrupted — start fresh */ }
   return freshState(Date.now());
 }
 
-function persist(s) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch { /* quota / private mode */ }
+function persist(s, storageKey) {
+  try { localStorage.setItem(storageKey, JSON.stringify(s)); } catch { /* quota / private mode */ }
 }
 
 const money = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`;
 // Link for notifications: the page on this site, or an app link in the iPhone app.
 const siteUrl = (hash) => pageLink(hash);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One current price, fetched now. → { price } or { error } in words for the owner.
+async function currentPrice(sym, asset) {
+  if (asset !== 'stock') {
+    const price = (await loadPrices([sym]))[sym];
+    return price > 0 ? { price } : { error: `Coinbase did not give a current price for ${sym}. Try again in a moment.` };
+  }
+  const mkt = usMarketStatus();
+  if (!mkt.open) return { error: `${mkt.label}. Stocks can be bought once it opens.` };
+  const { quotes } = await getStockQuotes([sym], { maxAge: 30_000 }).catch(() => ({ quotes: {} }));
+  const q = quotes?.[sym];
+  if (!(q?.price > 0) || q.time == null || q.time < mkt.openedAt) return { error: `No current price for ${sym} from Twelve Data right now (the free plan allows 8 a minute). Try again in a minute.` };
+  return { price: q.price };
+}
 
 // Percentile rank (0–100) of each value within the set.
 function percentiles(values) {
@@ -111,24 +136,99 @@ function percentiles(values) {
   return out;
 }
 
+// The admin's desk is shared between devices through Supabase; everyone else's stays in their
+// browser. Signing in or out remounts the desk with the right account.
 export function DeskProvider({ children }) {
-  const [state, setState] = useState(loadState);
+  const { user, loading } = useAuth();
+  if (loading) return <div role="status" className="p-6">Opening Promethea…</div>;
+  return (
+    <DeskRunner key={user?.id ?? 'guest'} uid={user?.email?.toLowerCase() === ADMIN_EMAIL ? user.id : null} identity={user?.id}>
+      {children}
+    </DeskRunner>
+  );
+}
+
+// uid: the admin's user id (shared portfolio), or null (this browser only).
+function DeskRunner({ children, uid, identity }) {
+  const storageKey = identity ? `${STORAGE_KEY}:${identity}` : `${STORAGE_KEY}:guest`;
+  const [state, setState] = useState(() => loadState(storageKey));
+  const [sync, setSync] = useState({ phase: uid ? 'loading' : 'local' });
+  const syncRef = useRef(null);
+  const mounted = useRef(true);
+  const [importable] = useState(() => (uid ? loadState() : null)); // the account this browser had before sync
   const [status, setStatus] = useState({ running: false, phase: 'idle', detail: '', progress: null, error: null, notice: null, lastRun: null, nextRun: null, leader: true, stocks: stockDataStatus() });
   const [health, setHealth] = useState(marketHealth);
   const [prices, setPrices] = useState({});
   const stateRef = useRef(state);
   const busy = useRef(false);
+  const bounceCache = useRef(new Map());
   const accountEpoch = useRef(0);   // bumped when the user changes the account mid-run
   const rerun = useRef(false);
+  const leading = useRef(false);    // this tab is the one in this browser that runs the desk
+  const authorizing = useRef(false);
 
   const commit = useCallback((next) => {
     stateRef.current = next;
     setState(next);
-    persist(next);
-  }, []);
+    persist(next, storageKey);
+  }, [storageKey]);
+
+  // Live trading follows the shared paper account. Used when it changed outside this tab's own
+  // scan: another device opened or closed a trade, or the owner authorized one.
+  const followLive = useCallback(async () => {
+    if (!uid || loadLive().mode === 'off') return;
+    const { opened, closed } = liveEvents(stateRef.current.account, loadLive());
+    if (!opened.length && !closed.length) return;
+    const quotes = {};
+    for (const p of opened) {
+      const { price } = await currentPrice(p.sym, p.asset);
+      if (price) quotes[p.sym] = price;
+    }
+    await runLiveCycle({ account: stateRef.current.account, prices: quotes, stockMarketOpen: usMarketStatus().open });
+  }, [uid]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const leave = () => { mounted.current = false; accountEpoch.current++; };
+    if (!uid) return leave;
+    const s = portfolioSync(supabase, uid, (shared) => {
+      accountEpoch.current++;
+      setPrices({});
+      commit({ ...stateRef.current, ...shared });
+      if (leading.current) followLive().catch(() => {});
+    }, (phase, time) => setSync((x) => ({ phase, time: time ?? x.time })));
+    syncRef.current = s;
+    const refresh = () => { if (document.visibilityState !== 'hidden') s.refresh(); };
+    s.refresh();
+    const timer = setInterval(refresh, SYNC_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      leave();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      s.dispose();
+    };
+  }, [uid, commit, followLive]);
+
+  const ready = !uid || (!!sync.time && ['synced', 'conflict', 'saving'].includes(sync.phase));
+
+  // Save to the shared portfolio first (admin), then here. → false if it was not saved.
+  const save = useCallback(async (next, create = false) => {
+    if (!mounted.current || (uid && !(await syncRef.current?.save(next, create))) || !mounted.current) return false;
+    commit(next);
+    return true;
+  }, [uid, commit]);
+
+  const startShared = async (useImported) => {
+    const s = freshState(Date.now());
+    if (useImported) { s.account = importable.account; s.settings = importable.settings; }
+    await save(s, true);
+  };
 
   const tick = useCallback(async ({ forceBriefing = false } = {}) => {
-    if (busy.current) return;
+    if (!mounted.current || busy.current || (uid && !syncRef.current?.current())) return;
     busy.current = true;
     const epoch = accountEpoch.current;
     const now = Date.now();
@@ -290,7 +390,7 @@ export function DeskProvider({ children }) {
               regimeD1: spy, sectorD1: daily[s.benchmark] ?? null, gaugeD1: s.gauge ? daily[s.gauge] ?? null : null,
               headlines: sectorHeadlines(st.external.marketHeadlines ?? [], s),
               fees: STOCK_FEES, rsRank, sectorRank: sectorRank[s.id] ?? 50, marketOpen: mkt.open,
-              riskMult: s.riskMult ?? 1, maxPositionPct: 20,
+              riskMult: s.riskMult ?? 1,
             });
           }
         }
@@ -375,6 +475,13 @@ export function DeskProvider({ children }) {
       st.last = {
         time: now,
         notices,
+        // Retain only the data used by the decision view, never full chart reads.
+        snapshots: Object.fromEntries(res.groups.flatMap(g => Object.entries(g.reads).filter(([,r]) => r).map(([sym,r]) => {
+          const d = r.d1;
+          return [sym, { points:d.window.slice(-30).map(({time,close})=>({time,close})), time:d.bar.time, rsi:d.rsi,
+            ema50:d.ema50, high:d.rangeHigh, stale:holds.syms[sym] ?? (g.kind === 'crypto' ? holds.groups.crypto : null) }];
+        }))),
+        waiting: res.waiting,
         groups: SECTORS.map((s) => {
           const base = { id: s.id, label: s.label, kind: s.kind, benchmark: s.benchmark };
           if (sectorsOn[s.id] === false) return { ...base, status: 'disabled', statusText: 'Switched off in Portfolio settings.', brief: null, scouts: [], analyses: [] };
@@ -385,9 +492,25 @@ export function DeskProvider({ children }) {
         }),
       };
       st.log = [...entries, ...st.log].slice(0, LOG_MAX);
+      st.review = reviewSignals(st.review, res.groups, live, now, holds);
       st.passed = notePassed(st.passed ?? [], res.groups, st.account, now);
       st.settings = stateRef.current.settings;
-      commit(st);
+      if (!(await save(st)) || !mounted.current) {
+        if (!mounted.current) return;
+        // Another device saved first (or the save failed): its trades stand and this scan's are
+        // dropped. The research is still good, so keep showing it.
+        const { account } = stateRef.current;
+        for (const g of st.last.groups) for (const x of g.analyses) {
+          if (x.sizeUsd && !account.positions[x.sym]) { x.sizeUsd = null; x.note = 'Not taken on this scan. Checked again on the next one.'; }
+        }
+        commit({ ...stateRef.current, last: st.last, watch: st.watch, external: st.external });
+        setPrices((p) => ({ ...p, ...live }));
+        setStatus((s) => ({ ...s, running: false, phase: 'idle', detail: '', progress: null, lastRun: now, nextRun: now + TICK_MS,
+          notice: syncRef.current?.current() ? 'Another device updated the portfolio first. Its trades are shown here.' : 'The portfolio could not be saved, so no trades were made on this scan.' }));
+        // This device still has to look after the real positions it holds.
+        if (uid) runLiveCycle({ now, account, prices: live, stockMarketOpen: mkt.open }).catch(() => {});
+        return;
+      }
       setPrices((p) => ({ ...p, ...live }));
       setStatus((s) => ({ ...s, running: false, phase: 'idle', detail: '', progress: null, error: null, notice: notices.join(' ') || null, lastRun: now, nextRun: now + TICK_MS }));
 
@@ -404,17 +527,72 @@ export function DeskProvider({ children }) {
         signalled.add(key);
         notify({ title: `Signal: ${a.decision} ${a.sym} (${g.label})`, message: a.note ? `${a.summary} ${a.note}` : a.summary, event: 'signals', priority: 3, url: siteUrl('#/desk') });
       }
-      runLiveCycle({
-        now, opened: res.opened, closed: closedAll, paperPositions: st.account.positions,
-        prices: live, stockMarketOpen: mkt.open,
+      if (uid) runLiveCycle({
+        now, account: st.account, prices: live, stockMarketOpen: mkt.open,
       }).catch(() => {});
+
+      // Run after dispatching normal orders. Extra 4h reads never enter the
+      // approval pipeline or supply an execution price.
+      if (!holds.groups.crypto && !holds.all) {
+        const candidates = Object.entries(cryptoMarket).filter(([sym,m]) =>
+          !holds.syms[sym] && !st.account.positions[sym] && needsBounceScan(m.d1));
+        const boundary = Math.floor(now / FOUR) * FOUR;
+        const missing = [];
+        // Keep checking simulated exits even after a symbol leaves the watchlist.
+        const pending = (st.rebounds ?? []).filter(r=>!r.plan?.exit && r.market!==false &&
+          now-r.time<7*24*3600000 && !holds.syms[r.sym] && cryptoMarket[r.sym]);
+        const wanted = new Set([...candidates.map(([sym])=>sym), ...pending.map(r=>r.sym)]);
+        if (wanted.size && cryptoMarket.BTC) wanted.add('BTC');
+        const frames = {};
+        await Promise.all([...wanted].map(async sym => {
+          const m=cryptoMarket[sym];
+          let bars = m.h4 ?? bounceCache.current.get(sym);
+          if (bars?.at(-1)?.time !== boundary-FOUR) {
+            bars = closedOnly(await load4h(sym) ?? [], FOUR, now);
+            bounceCache.current.set(sym,bars);
+          }
+          if (bars.at(-1)?.time !== boundary-FOUR) missing.push(sym);
+          frames[sym]=bars;
+        }));
+        const signals = candidates.map(([sym,m])=>{
+          const bars=frames[sym];
+          const flag = rebound(m.d1,bars,now);
+          if (!flag || live[sym] <= flag.low || Date.now() >= flag.expires) return null;
+          return { ...flag, sym, key:sym+'-'+flag.time, points:bars.slice(-24).map(b=>({time:b.time+FOUR,close:b.close})) };
+        });
+        const current = stateRef.current;
+        if (current.last?.time !== now || accountEpoch.current !== epoch || current.settings.sectors?.crypto === false) return;
+        const history = [...(current.rebounds ?? [])];
+        const fresh = [];
+        const active = [];
+        const charts = {};
+        for (const {points,...signal} of signals.filter(Boolean)) {
+          const i = history.findIndex(x=>x.key===signal.key);
+          if (i < 0 && history.some(x=>x.sym===signal.sym && signal.time-x.time < 18*FOUR)) continue;
+          if (i<0) history.unshift(signal);
+          else history[i]={...history[i],...signal};
+          active.push(signal.key);
+          charts[signal.sym]=points;
+          if (i<0 && now-signal.time<FOUR) fresh.push(signal);
+        }
+        for (const [i,r] of history.entries()) {
+          if (!frames[r.sym] || r.plan?.exit || now-r.time>=7*24*3600000) continue;
+          const market=r.market ?? bitcoinBounce(frames.BTC ?? [],r.time);
+          const plan=reversalPlan({...r,market},frames[r.sym],now);
+          history[i]={...r,market,plan};
+        }
+        commit({ ...current, rebounds:history.slice(0,100), last:{ ...current.last, active, missing, charts } });
+        for (const r of fresh) notify({ title:'Rebound watch · '+r.sym,
+          message:'Price recovered from a 24-hour low. Watch only. No order placed.',
+          event:'signals', sequenceId:'bounce-'+r.key, url:siteUrl('#/desk') });
+      }
     } catch (e) {
       setStatus((s) => ({ ...s, running: false, phase: 'idle', detail: '', progress: null, error: String(e?.message ?? e), notice: null, nextRun: Date.now() + TICK_MS }));
     } finally {
       busy.current = false;
       if (rerun.current) { rerun.current = false; setTimeout(() => tickRef.current?.(), 50); }
     }
-  }, [commit]);
+  }, [commit, uid, save]);
   const tickRef = useRef(tick);
   useEffect(() => { tickRef.current = tick; }, [tick]);
 
@@ -425,29 +603,31 @@ export function DeskProvider({ children }) {
   // Only one tab runs the desk at a time (the others just show its results),
   // so opening several tabs does not multiply the requests sent out.
   useEffect(() => {
-    let stopped = false, timer = null, release = null, leading = false;
+    if (!ready) return undefined;
+    let stopped = false, timer = null, release = null;
     const lead = () => {
-      leading = true;
+      leading.current = true;
       setStatus((s) => ({ ...s, leader: true }));
       tick();
       timer = setInterval(tick, TICK_MS);
     };
     if (navigator.locks?.request) {
       setStatus((s) => ({ ...s, leader: false }));
-      navigator.locks.request('pp-desk-runner', () => {
+      navigator.locks.request(`pp-desk-runner:${storageKey}`, () => {
         if (stopped) return undefined;
         lead();
         return new Promise((resolve) => { release = resolve; });
-      }).catch(() => { if (!stopped && !leading) lead(); });
+      }).catch(() => { if (!stopped && !leading.current) lead(); });
     } else {
       lead();
     }
     const onVisible = () => {
-      if (leading && document.visibilityState === 'visible' && Date.now() - (stateRef.current.last?.time ?? 0) > TICK_MS) tick();
+      if (leading.current && document.visibilityState === 'visible' && Date.now() - (stateRef.current.last?.time ?? 0) > TICK_MS) tick();
     };
     // Another tab of this site saved newer state — adopt it rather than fight over it.
     const onStorage = (e) => {
-      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      if (e.key !== storageKey || !e.newValue) return;
+      if (uid) { syncRef.current?.refresh(); return; }
       try {
         const s = migrate(JSON.parse(e.newValue));
         if (!s) return;
@@ -460,16 +640,18 @@ export function DeskProvider({ children }) {
     window.addEventListener('storage', onStorage);
     return () => {
       stopped = true;
+      leading.current = false;
       clearInterval(timer);
       release?.();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('storage', onStorage);
     };
-  }, [tick]);
+  }, [tick, ready, uid, storageKey]);
 
   const setSetting = useCallback((key, value) => {
-    commit({ ...stateRef.current, settings: { ...stateRef.current.settings, [key]: value } });
-  }, [commit]);
+    accountEpoch.current++;
+    save({ ...stateRef.current, settings: { ...stateRef.current.settings, [key]: value } });
+  }, [save]);
 
   const actions = useMemo(() => ({
     runNow: () => tick({ forceBriefing: true }),
@@ -487,7 +669,10 @@ export function DeskProvider({ children }) {
       return { ok: true };
     },
     clearTwelveDataKey: () => { clearTdKey(); setStatus((s) => ({ ...s, stocks: stockDataStatus() })); },
-    reset: () => { accountEpoch.current++; commit(freshState(Date.now())); tick({ forceBriefing: true }); },
+    reset: async () => {
+      accountEpoch.current++;
+      if (await save(freshState(Date.now()))) { setPrices({}); tick({ forceBriefing: true }); }
+    },
     closePosition: (sym) => {
       const st = structuredClone(stateRef.current);
       const pos = st.account.positions[sym];
@@ -496,15 +681,74 @@ export function DeskProvider({ children }) {
       const t = closePosition(st.account, sym, prices[sym] ?? pos.lastPrice, 'Closed by hand', now);
       st.log = [{ time: now, kind: t.net > 0 ? 'win' : 'loss', text: `Closed ${t.dir > 0 ? 'long' : 'short'} ${sym} by hand — ${money(t.net)}` }, ...st.log].slice(0, LOG_MAX);
       accountEpoch.current++;
-      commit(st);
+      save(st);
+    },
+    // Place a waiting trade now, at the current price. → { ok, message }
+    authorize: async (key) => {
+      if (authorizing.current) return { ok: false, message: 'Another trade is still being placed.' };
+      const order = stateRef.current.last?.waiting?.find((o) => o.key === key);
+      if (!order) return { ok: false, message: 'This setup has changed since the last scan. Check the list again.' };
+      if (Date.now() - stateRef.current.last.time > 3 * TICK_MS) return { ok: false, message: 'This list is from an older scan. Press Run scan, then authorize it.' };
+      authorizing.current = true;
+      try {
+        const { price, error } = await currentPrice(order.sym, order.asset);
+        if (error) return { ok: false, message: error };
+        let pos = null;
+        // Saving can lose to a scan here or on another device; then take the newer account and try again.
+        for (let attempt = 0; attempt < 5; attempt++) {
+          // An earlier try may have been saved even though its answer got lost.
+          if (pos && stateRef.current.account.positions[order.sym]?.id === pos.id) break;
+          const st = structuredClone(stateRef.current);
+          const now = Date.now();
+          const res = authorizeEntry({ account: st.account, order, price, now, prices });
+          if (res.error) return { ok: false, message: res.error };
+          pos = res.pos;
+          const shares = Number(pos.qty.toPrecision(5));
+          st.log = [{ time: now, kind: 'open', text: `You authorized ${pos.dir > 0 ? 'buying' : 'shorting'} ${shares} ${order.sym} (${order.sectorLabel}) at ${price.toPrecision(6)} — ${money(pos.notional)}, stop ${pos.stop.toPrecision(5)}` }, ...st.log].slice(0, LOG_MAX);
+          if (st.last) st.last.waiting = st.last.waiting.filter((o) => o.sym !== order.sym);
+          accountEpoch.current++;
+          if (await save(st)) break;
+          if (attempt === 4) return { ok: false, message: 'The trade could not be confirmed as saved. Check your Portfolio before trying again.' };
+          await sleep(900);
+          if (!syncRef.current?.current()) await syncRef.current?.refresh();
+        }
+        setPrices((p) => ({ ...p, [order.sym]: price }));
+        notify({ title: `Paper trade: ${pos.dir > 0 ? 'BUY' : 'SHORT'} ${order.sym}`, message: `Authorized by you · ${money(pos.notional)} at ${pos.entry.toPrecision(6)} · stop ${pos.stop.toPrecision(6)}`, event: 'paperTrades', priority: 3, url: siteUrl('#/paper'), sequenceId: `paper_${pos.id}` });
+        // Live trading, if it is on here. In another tab or device it picks the trade up from the shared account.
+        if (leading.current) followLive().catch(() => {});
+        return { ok: true, message: `${pos.dir > 0 ? 'Bought' : 'Shorted'} ${Number(pos.qty.toPrecision(5))} ${order.sym} on paper at ${price.toPrecision(6)} (${money(pos.notional)}).` };
+      } finally {
+        authorizing.current = false;
+      }
     },
     // Candles for a chart: { d1, h4 } with the forming bar included.
     loadChart: (sym) => (STOCK_SET.has(sym) && !DESK_SYMBOLS.includes(sym) ? loadStockChart(sym) : loadChartCandles(sym)),
-  }), [tick, setSetting, commit, prices]);
+  }), [tick, setSetting, save, prices, followLive]);
 
   const summary = useMemo(() => summarize(state.account, prices), [state.account, prices]);
-  const value = useMemo(() => ({ state, status, health, prices, summary, actions, config: DESK_CONFIG }), [state, status, health, prices, summary, actions]);
-  return <DeskContext.Provider value={value}>{children}</DeskContext.Provider>;
+  const value = useMemo(() => ({ state, status, health, prices, summary, actions, sync, config: DESK_CONFIG }), [state, status, health, prices, summary, actions, sync]);
+  const local = useMemo(() => importable && summarize(importable.account), [importable]);
+  const connecting = uid && !sync.time && sync.phase !== 'synced';
+  return <DeskContext.Provider value={value}>{connecting
+    ? <main style={{ maxWidth: 510, margin: 'auto', padding: 'max(60px, env(safe-area-inset-top)) 24px', color: 'white' }}>
+      <p className="text-sm text-blue-400">Promethea · Admin</p>
+      <h1 className="my-4">Paper portfolio</h1>
+      {sync.phase === 'empty' ? <>
+        <p>Choose the starting portfolio once. Other devices will load it when you sign in. Live positions and API keys stay on this device.</p>
+        <p className="my-5">This device · ${local.equity.toFixed(2)} equity · {local.totalPnl >= 0 ? '+' : ''}{money(local.totalPnl)} · {local.days.length} recorded days · {Object.keys(importable.account.positions).length} open · {importable.account.trades.length} closed</p>
+        <p className="my-4 text-gray-300">Looking for a different history? Sign in on the original browser first. Your other local copies will stay there.</p>
+        {(local.trades > 0 || Object.keys(importable.account.positions).length > 0) && <button className="rounded-lg bg-blue-600 px-4 py-3" onClick={() => startShared(true)}>Use this device’s portfolio</button>}
+        <button className="block my-5 text-blue-300" onClick={() => syncRef.current.refresh()}>Check for a portfolio from another device</button>
+        <button className="text-sm text-gray-400" onClick={() => { if (confirm('Start a new shared $5,000 paper account instead of importing previous trades?')) startShared(false); }}>Start fresh with $5,000</button>
+      </> : ['offline', 'unsaved'].includes(sync.phase)
+        ? <button onClick={() => syncRef.current.refresh()}>Couldn’t sync. Tap to retry.</button>
+        : <p>Connecting to your account…</p>}
+      <button className="block mt-8 text-sm" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Sign out</button>
+    </main>
+    : <>
+      {uid && ['offline', 'unsaved', 'conflict'].includes(sync.phase) && <div role="alert" className="bg-amber-950 text-amber-100 p-3 text-sm">{sync.phase === 'conflict' ? 'Another device saved first. Showing its portfolio. Retry any manual change.' : 'Portfolio sync unavailable. Changes were not confirmed. Scans paused until reconnection.'}</div>}
+      {children}
+    </>}</DeskContext.Provider>;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -20,8 +20,9 @@ const STOCK_RULES = [
 ];
 
 const RULES = [
-  'At most 1% of the account is at risk on any one trade.',
-  'At most 3 positions at once, at most 2 in one sector, and 2 new trades a day.',
+  'Paper stop risk starts at 1%. Up to 1.15% requires an uptrend, positive 30-day return, at least 1.2× volume and a close in the top 35% of the day. A Fear & Greed reading of 80 or higher blocks the increase.',
+  'One trade can use up to 20% of the portfolio, as long as the cash is there. There is no limit on trades per day, open positions or trades in one sector. Live trading follows the same rules.',
+  'Trades waiting for their price are listed on the desk. Authorize one to place it now at the current price.',
   'It stops opening trades for the day after a 2% loss.',
   'It only buys where the Briefing allows it — no forcing trades on quiet days.',
   'Crypto trades must be big enough that Coinbase\'s roughly 1.8% round-trip fees are a small part of the risk.',
@@ -31,23 +32,25 @@ const RULES = [
 const RECORDS = [
   {
     title: 'Stocks: breakouts + dips in uptrends',
-    note: 'Daily prices for the desk\'s ~70 stocks and sector funds, Jan 2017 – Dec 2026, through the desk\'s own code with its position limits. The dip rule was chosen on 2017–2021 and judged on 2022–2026.',
-    figures: [['Total result', '+105.4%', 'text-green-400'], ['2022–2026 (test)', '+19.7%', 'text-green-400'], ['Worst drop', '-13.5%', 'text-red-400'], ['Trades', '852 (58% won)', 'text-white']],
-    years: [['2017', '+8.4%'], ['2018', '-1.4%'], ['2019', '+15.0%'], ['2020', '+15.1%'], ['2021', '+19.4%'], ['2022', '+5.3%'], ['2023', '+9.8%'], ['2024', '+5.0%'], ['2025', '-5.6%'], ['2026', '+7.7%']],
+    note: 'Daily prices for the desk\'s ~70 stocks and sector funds, Jan 2017 – Dec 2026, through the desk\'s own code with today\'s limits. The dip rule was chosen on 2017–2021 and judged on 2022–2026.',
+    figures: [['Total result', '+401.8%', 'text-green-400'], ['2022–2026 (test)', '+63.3%', 'text-green-400'], ['Worst drop', '-17.6%', 'text-red-400'], ['Trades', '2268 (60% won)', 'text-white']],
+    years: [['2017', '+20.6%'], ['2018', '+5.8%'], ['2019', '+26.9%'], ['2020', '+39.1%'], ['2021', '+34.2%'], ['2022', '+1.9%'], ['2023', '+18.6%'], ['2024', '+24.4%'], ['2025', '+4.1%'], ['2026', '+9.9%']],
   },
   {
     title: 'Crypto: breakouts while Bitcoin is in an uptrend',
-    note: 'Daily Coinbase candles for 28 coins, Jul 2021 – Dec 2026, fees and slippage included.',
-    figures: [['Total result', '+8.5%', 'text-green-400'], ['Worst drop', '-12.1%', 'text-red-400'], ['Trades', '63 (33% won)', 'text-white'], ['2022 crash', 'no trades', 'text-white']],
-    years: [['2021 (Jul–)', '-1.9%'], ['2022', '+0.0%'], ['2023', '+18.9%'], ['2024', '-1.1%'], ['2025', '-5.5%'], ['2026', '-0.4%']],
+    note: 'Daily Coinbase candles for 28 coins, Jul 2021 – Dec 2026, fees and slippage included, with today\'s limits.',
+    figures: [['Total result', '+106.2%', 'text-green-400'], ['Worst drop', '-48.8%', 'text-red-400'], ['Trades', '325 (38% won)', 'text-white'], ['2022 crash', 'no trades', 'text-white']],
+    years: [['2021 (Jul–)', '+3.1%'], ['2022', '+0.0%'], ['2023', '+88.2%'], ['2024', '+28.4%'], ['2025', '-24.9%'], ['2026', '+10.3%']],
   },
 ];
 
 const CAVEATS = [
-  'Holding an S&P 500 fund made +263% over the same 10 years: the stock desk aims for steadier results with much smaller drops, not to beat the index.',
+  'Without limits on the number of trades, coins that move together can all fall together. The earlier limits (4 positions, 2 per sector, 2 trades a day) made less but fell less: crypto +10.9% with a worst drop of 12.3%, stocks +132.4% with a worst drop of 15.6%.',
+  'Stocks and crypto were tested separately, each with the whole account. Trades you authorize early are not part of any test.',
+  'Holding an S&P 500 fund made +263% over the same 10 years.',
   'The stock list is today\'s companies, which flatters any backtest a little (stocks that later failed are missing).',
-  'The dip edge has weakened in recent years (2025 lost 5.6%) — it was strongest before 2022.',
-  'For crypto, seven ways of buying the dip (oversold bounces, selling climaxes, support bounces, "cheap vs the 200-day average", coins that fell more than Bitcoin, strength in weak markets, statistical cycle timing) all lost money after Coinbase fees in 2025–2026. Holding Bitcoin lost 42% over that time; the desk stayed near flat.',
+  'The stock results have been weaker since 2022 than before it.',
+  'For crypto, seven ways of buying the dip (oversold bounces, selling climaxes, support bounces, "cheap vs the 200-day average", coins that fell more than Bitcoin, strength in weak markets, statistical cycle timing) all lost money after Coinbase fees in 2025–2026. Holding Bitcoin lost 42% over that time.',
   'A backtest is not a promise. It describes the past, not what happens next.',
 ];
 
@@ -120,7 +123,7 @@ export default function DeskGuide() {
       </div>
 
       <div className="rounded-lg border border-[#30363d] bg-[#1c2128] p-3 space-y-3">
-        <SectionLabel className="mb-1">Track record (backtests)</SectionLabel>
+        <SectionLabel className="mb-1">Earlier strategy backtests · previous limits</SectionLabel>
         {RECORDS.map((r) => <TrackRecord key={r.title} record={r} />)}
         <p className="text-[11px] text-[#8b949e] leading-relaxed">Worst drop is the largest peak-to-trough fall along the way.</p>
 

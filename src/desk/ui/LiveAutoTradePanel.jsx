@@ -23,14 +23,14 @@ const MODES = [
 
 const RISK_TEXT = [
   'This places REAL orders on Coinbase with your money.',
-  `Each trade risks about ${LIVE_RULES.riskPct}% of your Coinbase balance; at most ${LIVE_RULES.maxPositions} positions (${LIVE_RULES.maxPerSector} per sector); no new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
+  `One trade can use up to ${LIVE_RULES.maxPositionPct}% of your Coinbase balance, sized to lose about 1% of it at the stop. There is no limit on trades per day, open positions or trades in one sector, so your whole balance can be invested at once. Gaps and unfilled stops can cause larger losses. No new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
   IS_NATIVE
     ? 'It copies the Trading Desk\'s paper decisions, and runs only while this app is open on screen — iPhone pauses apps in the background. Keep the phone on a charger with the app open (and "Keep the screen on" switched on).'
     : 'It copies the Trading Desk\'s paper decisions, and runs only while this site is open in a browser on this computer with the local proxy running.',
   IS_NATIVE
     ? 'Coinbase has no stop orders for stocks, so the bot watches stock stops itself during market hours — if the app is closed, stock positions have no stop.'
     : 'Coinbase has no stop orders for stocks, so the bot watches stock stops itself during market hours — keep the site open on trading days.',
-  'Turn automatic trading on in ONE place only (this phone or the website, not both): each keeps its own records, so two copies would buy twice.',
+  'If it is on in more than one place, each trade is still bought only once, by whichever device gets to it first. That device must stay open to manage the trade, so one always-open device is best.',
   'Past results do not guarantee future results. Continue?',
 ].join('\n\n');
 
@@ -76,8 +76,12 @@ export default function LiveAutoTradePanel() {
           <Badge tone={live.mode === 'off' ? 'grey' : 'red'}>{live.mode === 'off' ? 'OFF' : 'LIVE — REAL MONEY'}</Badge>
         </div>
         <p className="text-[11px] text-[#8b949e] mt-1 leading-relaxed">
-          Copies the Trading Desk&apos;s decisions onto your Coinbase account: when the paper account opens a trade, this buys the same coin or stock (sized to risk {LIVE_RULES.riskPct}% of your Coinbase balance); when the paper account closes it, this sells.
+          Copies eligible long trades from the paper desk. Gaps and unfilled stops can exceed the estimated risk.
         </p>
+      </div>
+      <div className="rounded-xl bg-black/20 p-4 text-sm">
+        <p>Up to {LIVE_RULES.maxPositionPct}% of your balance per trade · no limit on trades per day, open positions or sectors</p>
+        <p className="mt-1 text-xs text-slate-400">The same rules as the paper account. Each trade is sized to lose about 1% of your balance at its stop, up to {LIVE_RULES.riskPerTradePct}% on confirmed trends. No new buys after a {LIVE_RULES.dailyLossPct}% loss in a day.</p>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
@@ -108,7 +112,7 @@ export default function LiveAutoTradePanel() {
                   onChange={(e) => saveNativeSettings({ keepAwake: e.target.checked })} />
                 <span><span className="text-white font-medium">Keep the screen on while the app is open.</span> iPhone pauses apps that are not on screen, so the desk and automatic trading only run while this app is open. Leave the phone on a charger.</span>
               </label>
-              <p className="text-[11px] text-yellow-300">Run automatic trading on one device only — this phone or the website. Each keeps its own records, so two copies would place the same trades twice.</p>
+              <p className="text-[11px] text-yellow-300">Each trade is bought by one device only, even if the website is open too. The device that bought it has to stay open to manage it.</p>
             </div>
           )}
         </div>

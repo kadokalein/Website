@@ -6,14 +6,16 @@ website works in the app, with these differences:
 
 - **No local proxy.** The app sends your signed Coinbase requests to `api.coinbase.com`
   itself, so you don't run `node cors-proxy.js` for the phone.
-- **Your Coinbase key, Twelve Data key and paper account are separate** from the
-  website's, because each device keeps its own. Enter the keys again in the app.
+- **Your Coinbase and Twelve Data keys are separate** from the website's, because each
+  device keeps its own. Enter them again in the app. The paper account is shared with the
+  website when you are signed in as Admin on both.
 - **It only runs while it is open on screen.** iPhone pauses apps in the background, so
   the desk and automatic trading stop when you leave the app or the phone locks. The app
   keeps the screen on while it is open (switch on the Live page). For automatic trading,
   leave the phone on a charger with the app open.
-- **Run automatic trading in one place only**, either the phone or the website. Each
-  keeps its own records, so running both would place every trade twice.
+- **Automatic trading buys each trade once**, even with the phone and the website both
+  open: whichever gets to a trade first claims it. That device has to stay open to manage
+  the trade, so one always-open device is still best.
 - **Use a Coinbase key without an IP allowlist.** A phone on mobile data changes IP
   address all the time.
 - **Phone alerts** still come through the free ntfy app. Tapping an alert opens this app
@@ -53,7 +55,9 @@ With a **free Apple ID the app stops opening after 7 days.** Plug the phone in a
 Run again to renew it. With a paid Apple Developer account ($99/year) it lasts a year.
 
 **After the site changes:** download the new code, then `npm install` and
-`npm run ios:open`, and press Run again.
+`npm run ios:open`, and press Run again. If only the web files changed, you can instead
+replace the `ios/App/App/public` folder in your existing project with a freshly built one
+(`npm run ios:sync` makes it), then **Product → Clean Build Folder** and Run.
 
 ### Option B: TestFlight (paid Apple Developer account)
 

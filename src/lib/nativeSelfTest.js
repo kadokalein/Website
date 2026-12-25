@@ -14,6 +14,7 @@ import { getCandles, getPrices } from './coinbaseMarket.js';
 import { idbGet, idbSet, idbDel } from './idb.js';
 import { IS_NATIVE, nativeRequest, pageLink } from './platform.js';
 import { hashFromAppUrl } from './nativeApp.js';
+import { publish } from './notify.js';
 
 const results = [];
 
@@ -212,9 +213,10 @@ export async function runNativeSelfTest() {
   }
   await check('phone alerts: publish to ntfy.sh', async () => {
     const topic = `pp-selftest-${Math.random().toString(36).slice(2, 12)}`;
-    const r = await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic, message: 'app self-test' }) });
-    assert(r.ok, `HTTP ${r.status}`);
-    return `HTTP ${r.status}`;
+    const r = await publish({ topic, message: 'app self-test' });
+    assert(r.ok, `${r.error} ${r.data ? JSON.stringify(r.data).slice(0, 200) : ''}`);
+    assert(r.data?.topic === topic && r.data?.message === 'app self-test', `unexpected reply ${JSON.stringify(r.data).slice(0, 200)}`);
+    return `accepted by ntfy.sh as ${r.data.id}`;
   });
   await check('phone alerts: live stream (EventSource) opens', () => new Promise((resolve, reject) => {
     const es = new EventSource(`https://ntfy.sh/pp-selftest-${Math.random().toString(36).slice(2, 12)}/sse`);
@@ -247,11 +249,11 @@ export async function runNativeSelfTest() {
   });
 
   // The Trading Desk's first run in the app (real Coinbase data; stocks need a Twelve Data key, so
-  // those sectors just report that).
+  // those sectors just report that). Nobody is signed in here, so the desk saves as 'guest'.
   await check('Trading Desk completes a run in the app', async () => {
     for (let i = 0; i < 90; i++) {
       let last = null;
-      try { last = JSON.parse(localStorage.getItem('pp_desk_v1') ?? 'null')?.last; } catch { /* not saved yet */ }
+      try { last = JSON.parse(localStorage.getItem('pp_desk_v1:guest') ?? 'null')?.last; } catch { /* not saved yet */ }
       if (last?.time) {
         const crypto = last.groups?.find((g) => g.id === 'crypto');
         for (const g of last.groups ?? []) console.log(`[selftest] INFO desk ${g.id}: ${g.status}${g.statusText ? ` — ${g.statusText.slice(0, 140)}` : ''}`);
