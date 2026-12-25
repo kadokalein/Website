@@ -4,6 +4,8 @@
 
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
+// true only in the server build, which swaps this file for src/server/platform.js.
+export const IS_SERVER = false;
 export const IS_NATIVE = Capacitor.isNativePlatform();
 export const IS_IOS_APP = IS_NATIVE && Capacitor.getPlatform() === 'ios';
 

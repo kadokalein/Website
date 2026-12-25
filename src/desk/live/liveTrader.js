@@ -1,8 +1,8 @@
 // Automatic LIVE trading on Coinbase (real money). It copies the Trading Desk's
 // paper decisions: when the paper account opens a position, this buys the same
 // coin or stock on Coinbase (sized by the live balance); when the paper account
-// closes it, this sells. It runs only while the site is open in a browser with
-// the owner's local proxy running.
+// closes it, this sells. It runs while the site is open in a browser with the owner's local
+// proxy running, or on the server (src/server), which never needs a page to be open.
 //
 // Sizes and limits are the paper account's own (engine/budget.js), applied to the live balance.
 // Each desk trade is claimed in Supabase first, so two open devices never buy it twice (claims.js).
@@ -14,7 +14,7 @@
 import { createCoinbaseClient, checkProxy, describeCoinbaseError, CoinbaseError } from '../../lib/coinbaseApi';
 import { loadKeys, signedRequestsReady, PROXY_URL } from '../../lib/coinbaseKeys';
 import { notify, askConfirm } from '../../lib/notify';
-import { pageLink } from '../../lib/platform';
+import { pageLink, IS_SERVER } from '../../lib/platform';
 import { loadLive, saveLive, addLiveLog, pingLive, setMode } from './liveStore';
 
 import { LIMITS, liveBudget } from '../engine/budget.js';
@@ -23,6 +23,7 @@ import { liveEvents } from './follow.js';
 
 export const LIVE_RULES = { ...LIMITS, dailyLossPct: 2, maxFailures: 3 };
 let latestPaper = {};
+const WATCHING = IS_SERVER ? 'every 5 minutes' : 'while the site is open';
 const STOP_LIMIT_GAP = 0.015;      // crypto stop-limit sells up to 1.5% below the stop price
 const CONFIRM_TTL = 120_000;
 const MAX_ENTRY_DRIFT = 0.01;      // after a confirm, the price may not have run more than 1%
@@ -71,7 +72,7 @@ function client() {
 // Why the trader cannot act right now, or null.
 async function blocker() {
   const keys = loadKeys();
-  if (!keys?.apiKey || !keys?.apiSecret) return 'No Coinbase API key is saved in this browser.';
+  if (!keys?.apiKey || !keys?.apiSecret) return IS_SERVER ? 'No Coinbase API key is saved on the server.' : 'No Coinbase API key is saved in this browser.';
   if (!signedRequestsReady()) return 'The local proxy is switched off on the Live page.';
   try { await checkProxy(PROXY_URL); } catch (e) { return describeCoinbaseError(e).summary; }
   return null;
@@ -219,7 +220,7 @@ async function markFilled(c, sym, fill, prod) {
   notify({ title: `Live trade placed: BUY ${qt(qty)} ${sym} @ $${px(avg)}`, message: `${pos.sectorLabel ?? pos.sector} · ${money(qty * avg)} · stop $${px(pos.stop)}`, event: 'liveTrades', priority: 4, url: siteUrl('#/live'), sequenceId: `trd_${pos.clientOrderId}` });
   if (pos.closeWhenFilled) { await exitPosition(c, sym, pos.closeWhenFilled); return; }
   if (pos.asset === 'crypto') await protect(c, sym, prod);
-  else addLiveLog('info', `${sym}: Coinbase has no stop orders for stocks — the bot will sell if it trades at or below $${px(pos.stop)} during market hours, so keep the site open on trading days.`);
+  else addLiveLog('info', `${sym}: Coinbase has no stop orders for stocks — the bot will sell if it trades at or below $${px(pos.stop)} during market hours${IS_SERVER ? '' : ', so keep the site open on trading days'}.`);
 }
 
 // Finds out what happened to a buy that is still 'pending' (sent, but the fill or even the order
@@ -267,8 +268,8 @@ async function protect(c, sym, prod) {
     saveLive((s) => { if (s.positions[sym]) s.positions[sym].stopOrderId = id ?? null; });
     addLiveLog('info', `Stop-loss order placed on Coinbase for ${sym} at $${px(stopPrice)}.`);
   } catch (e) {
-    addLiveLog('error', `${sym} has NO stop-loss order on Coinbase (${describeCoinbaseError(e).summary}). The bot will watch it while the site is open.`);
-    notify({ title: `${sym} is not protected by a stop order`, message: 'Placing the stop-loss on Coinbase failed. The bot watches it while the site is open.', event: 'liveTrades', priority: 5, url: siteUrl('#/live') });
+    addLiveLog('error', `${sym} has NO stop-loss order on Coinbase (${describeCoinbaseError(e).summary}). The bot will watch it ${WATCHING}.`);
+    notify({ title: `${sym} is not protected by a stop order`, message: `Placing the stop-loss on Coinbase failed. The bot watches it ${WATCHING}.`, event: 'liveTrades', priority: 5, url: siteUrl('#/live') });
   }
 }
 
@@ -291,17 +292,21 @@ async function exitPosition(c, sym, reason) {
   try {
     if (pos.stopOrderId) { try { await c.cancelOrders([pos.stopOrderId]); } catch { /* may already be filled or cancelled */ } }
     const prod = await checkProduct(c, sym, pos.asset);
+    // An earlier sell whose answer was lost may have gone through. Selling again could sell coins
+    // or shares the owner bought themselves, so look for it first.
+    const sent = pos.exitId ? (await c.listOrders({ limit: 100, product_ids: prod.productId }))?.orders?.find((o) => o.client_order_id === pos.exitId && !ENDED.includes(o.status)) : null;
     const acct = await readAccount(c);
     if (pos.asset === 'stock' && !acct.verified) throw new Error('Stock holdings unavailable. Retrying exit next cycle.');
     const held = pos.asset === 'stock' ? acct.equities[sym] ?? 0 : acct.crypto[sym] ?? 0;
-    const qty = floorTo(Math.min(pos.qty || held, held), prod.baseInc);
+    const qty = sent ? Number(sent.filled_size) || pos.qty : floorTo(Math.min(pos.qty || held, held), prod.baseInc);
     if (!(qty > 0)) {
       saveLive((s) => { delete s.positions[sym]; });
       addLiveLog('info', `${sym}: nothing left to sell on Coinbase (it may already have been sold by its stop order).`);
       return;
     }
     const id = `${pos.clientOrderId}-exit-${Date.now().toString(36)}`;
-    const res = pos.asset === 'stock' ? await c.placeEquityMarketSell(id, prod.productId, String(qty)) : await c.placeMarketSell(id, prod.productId, String(qty));
+    if (!sent) saveLive((s) => { if (s.positions[sym]) s.positions[sym].exitId = id; });
+    const res = sent ?? (pos.asset === 'stock' ? await c.placeEquityMarketSell(id, prod.productId, String(qty)) : await c.placeMarketSell(id, prod.productId, String(qty)));
     const orderId = res?.success_response?.order_id ?? res?.order_id;
     const fill = orderId ? await waitFill(c, orderId) : null;
     const avg = Number(fill?.average_filled_price) || latestPrices[sym] || pos.entryPrice;
@@ -330,8 +335,9 @@ export function closeLivePosition(sym) {
 }
 
 // ── One cycle, after every desk run ──────────────────────────────────────────
+// buy: false = only look after what is held here (the server does the buying).
 // account: the paper account to follow (also after another device changed it). prices: fresh quotes only.
-export function runLiveCycle({ now = Date.now(), account = { positions: {}, trades: [] }, prices = {}, stockMarketOpen = false } = {}) {
+export function runLiveCycle({ now = Date.now(), account = { positions: {}, trades: [] }, prices = {}, stockMarketOpen = false, buy = true } = {}) {
   const paperPositions = account.positions;
   latestPrices = { ...prices };
   latestPaper = paperPositions;
@@ -399,7 +405,7 @@ export function runLiveCycle({ now = Date.now(), account = { positions: {}, trad
       }
 
       // 3) The desk opened a position → buy it live.
-      if (!halted) {
+      if (!halted && buy) {
         for (const p of liveEvents(account, loadLive(), now).opened) {
           const done = () => saveLive((s) => { s.handled[String(p.id)] = now; });
           if (loadLive().mode === 'off') break;
