@@ -247,11 +247,11 @@ export async function runNativeSelfTest() {
   });
 
   // The Trading Desk's first run in the app (real Coinbase data; stocks need a Twelve Data key, so
-  // those sectors just report that).
+  // those sectors just report that). Nobody is signed in here, so the desk saves as 'guest'.
   await check('Trading Desk completes a run in the app', async () => {
     for (let i = 0; i < 90; i++) {
       let last = null;
-      try { last = JSON.parse(localStorage.getItem('pp_desk_v1') ?? 'null')?.last; } catch { /* not saved yet */ }
+      try { last = JSON.parse(localStorage.getItem('pp_desk_v1:guest') ?? 'null')?.last; } catch { /* not saved yet */ }
       if (last?.time) {
         const crypto = last.groups?.find((g) => g.id === 'crypto');
         for (const g of last.groups ?? []) console.log(`[selftest] INFO desk ${g.id}: ${g.status}${g.statusText ? ` — ${g.statusText.slice(0, 140)}` : ''}`);
