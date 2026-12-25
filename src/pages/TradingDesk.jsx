@@ -1,172 +1,217 @@
-// The Trading Desk: what each of the three agents concluded and why, top to
-// bottom, in the order the work flows.
-import { useMemo } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Area, AreaChart, ResponsiveContainer, Tooltip, ReferenceDot, YAxis, XAxis } from 'recharts';
 import AppNav from '../components/AppNav';
 import { useDesk } from '../desk/DeskProvider';
-import { Badge, Card, SectionLabel, BTN } from '../desk/ui/atoms';
-import { timeAgo } from '../desk/ui/format';
-import PipelineStrip from '../desk/ui/PipelineStrip';
+import { timeAgo, fmtPct, fmtPrice, coinMeta } from '../desk/ui/format';
 import BriefingPanel from '../desk/ui/BriefingPanel';
 import ScoutBoard from '../desk/ui/ScoutBoard';
 import AnalystReports from '../desk/ui/AnalystReports';
 import RadarPanel from '../desk/ui/RadarPanel';
 import DeskGuide from '../desk/ui/DeskGuide';
+import DeskChart from '../desk/ui/DeskChart';
+import example from '../desk/ui/dogeReplay.json';
+import { FOUR } from '../desk/engine/rebound';
+import './TradingDesk.css';
 
-const SECTIONS = { briefing: 'desk-briefing', scout: 'desk-scout', analyst: 'desk-analyst' };
-const LOG_DOT = { win: 'bg-[#3fb950]', loss: 'bg-[#f85149]', open: 'bg-[#58a6ff]', watch: 'bg-yellow-400', brief: 'bg-[#484f58]' };
-const LOG_LABEL = { win: 'Winning trade', loss: 'Losing trade', open: 'Trade opened', watch: 'Saved for later', brief: 'Briefing' };
+const tabs=['Overview','Research','History','DOGE replay'];
+const reports={'Market briefing':BriefingPanel,'All scans':ScoutBoard,'Entry checks':AnalystReports,'Radar':RadarPanel,'Strategy':DeskGuide};
+const stamp=t=>new Date(t).toLocaleString('en-US',{timeZone:'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' UTC';
+const quote=p=>p>0 && p<1 ? '$'+p.toFixed(6).replace(/0+$/,'') : fmtPrice(p);
 
-// The desk's bottom line in plain language, from the last completed run, across all sectors.
-function todaysCall(last, savedCount, holding) {
-  if (!last?.groups) return null;
-  const groups = last.groups.filter((g) => g.status !== 'disabled');
-  const approved = groups.flatMap((g) => (g.analyses ?? []).filter((a) => a.decision === 'BUY' || a.decision === 'SHORT').map((a) => ({ ...a, sectorLabel: g.label })));
-  if (approved.length > 0) return { approved };
-  const all = groups.flatMap((g) => g.analyses ?? []);
-  const waiting = all.filter((a) => a.waiting);
-  if (waiting.length > 0) return { text: `${waiting.length} dip buy${waiting.length === 1 ? ' is' : 's are'} waiting for ${waiting.length === 1 ? 'its' : 'their'} price (${waiting.slice(0, 5).map((a) => a.sym).join(', ')}${waiting.length > 5 ? '…' : ''}): each is a limit order for this session only, bought if the stock trades down to it.` };
-  if (all.length > 0) return { text: `Candidates were found (${all.length}) but none passed the Analyst's must-pass checks.` };
-
-  const parts = [];
-  const crypto = groups.find((g) => g.id === 'crypto');
-  if (crypto?.status === 'ok' && crypto.brief) {
-    const phase = crypto.brief.regime?.phase;
-    parts.push(crypto.brief.allowLong ? 'Crypto: buying allowed, but nothing has closed through its line.'
-      : `Crypto: buying blocked (${phase === 'bear' ? 'Bitcoin in a downtrend' : phase === 'correction' ? 'Bitcoin correcting' : 'conditions not met'}).`);
-  }
-  const stocks = groups.filter((g) => g.kind === 'stock');
-  const readyStocks = stocks.filter((g) => g.status === 'ok' && g.brief);
-  if (readyStocks.length) {
-    const allowed = readyStocks.filter((g) => g.brief.allowLong);
-    const dipsOnly = readyStocks.filter((g) => !g.brief.allowLong && g.brief.dipAllowed);
-    parts.push(allowed.length
-      ? `Stocks: ${allowed.length} of ${readyStocks.length} sectors allow breakouts (${allowed.map((g) => g.label).join(', ')}), but no stock has closed through its line or pulled back to a dip buy.`
-      : dipsOnly.length
-        ? `Stocks: breakouts are paused in every sector; the desk is watching for sharp pullbacks in stocks still above their 200-day average, and none has reached its buy price.`
-        : `Stocks: none of ${readyStocks.length} sectors allows buying right now.`);
-  } else if (stocks.some((g) => g.status === 'no-key')) {
-    parts.push('Stocks: waiting for your Twelve Data key.');
-  } else if (stocks.some((g) => g.status === 'loading')) {
-    parts.push('Stocks: still loading price history.');
-  }
-  const saved = savedCount === 0 ? '' : savedCount === 1 ? ' 1 chart is saved for later.' : ` ${savedCount} charts are saved for later.`;
-  const plan = holding ? 'Opening nothing new' : 'Staying in cash';
-  return { text: `No trade today. ${parts.join(' ')}${saved} ${plan} is the plan working — the desk only acts on a setup that has held up in testing. The Opportunity radar below shows what is cheap or strong right now and tracks what happened to the bargains it passed on.` };
+function Trace({points, marker, daily=false}) {
+  if(!points?.length) return null;
+  const date=t=>new Date(t).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
+  const mark=points.find(p=>p.time===marker);
+  return <div className="td-trace">
+    <ResponsiveContainer width="100%" height="100%">
+      <AreaChart data={points} margin={{top:12,bottom:0,left:24,right:24}}>
+        <defs><linearGradient id="deskWash" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#58e1c5" stopOpacity=".28"/><stop offset="1" stopColor="#58e1c5" stopOpacity="0"/></linearGradient></defs>
+        <YAxis hide domain={['auto','auto']}/>
+        <XAxis dataKey="time" axisLine={false} tickLine={false} tick={{fill:'#95aac1',fontSize:11}} tickFormatter={date} interval={0} ticks={[points[0].time,points.at(-1).time]}/>
+        <Tooltip formatter={v=>[quote(v),'Close']} labelFormatter={daily?date:stamp} contentStyle={{background:'#0b1521',border:'1px solid #304354',borderRadius:10,fontSize:12}}/>
+        <Area dataKey="close" stroke="#5ce3c5" fill="url(#deskWash)" strokeWidth={2.3} animationDuration={430} isAnimationActive={!window.matchMedia('(prefers-reduced-motion: reduce)').matches}/>
+        {mark && <ReferenceDot x={mark.time} y={mark.close} r={5} fill="#ffbc67" stroke="#101b27" strokeWidth={2}/>}
+      </AreaChart>
+    </ResponsiveContainer>
+  </div>;
 }
 
-function CallBanner({ call, time, auto }) {
-  if (!call) {
-    return (
-      <Card className="p-4 sm:p-5">
-        <SectionLabel className="mb-2">Today&apos;s call</SectionLabel>
-        <p className="text-base text-[#8b949e] flex items-center gap-2.5">
-          <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-orange-400/30 border-t-orange-400 animate-spin flex-shrink-0" aria-hidden="true" />
-          The desk is running its first pass…
-        </p>
-      </Card>
-    );
-  }
-  return (
-    <Card className={`p-4 sm:p-5 ${call.approved ? 'border-green-500/40' : ''}`}>
-      <div className="flex flex-wrap items-center gap-2 mb-2">
-        <SectionLabel>Today&apos;s call</SectionLabel>
-        <span className="text-[11px] text-[#484f58]">as of {timeAgo(time)}</span>
-        {!auto && <Badge tone="yellow" title="The desk keeps analysing and managing exits but opens no new trades">Auto paused</Badge>}
-      </div>
-      {call.approved ? (
-        <ul className="space-y-3">
-          {call.approved.map((a) => (
-            <li key={a.sym}>
-              <p className="text-base sm:text-lg text-white leading-snug">
-                <span className="inline-block align-middle mr-2"><Badge tone={a.decision === 'SHORT' ? 'red' : 'green'}>{a.decision}</Badge></span>
-                Trade approved{a.sectorLabel ? ` in ${a.sectorLabel}` : ''}: {a.summary}
-              </p>
-              {a.note && <p className="text-sm text-[#8b949e] mt-1">{a.note}</p>}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-base sm:text-lg text-white leading-snug">{call.text}</p>
-      )}
-      <p className="text-[11px] text-[#484f58] mt-3">Paper trades only, in a simulated $5,000 account that charges real Coinbase costs (crypto fees; stocks are commission-free) and slippage.</p>
-    </Card>
-  );
-}
-
-function Activity({ log }) {
-  const rows = log.slice(0, 30);
-  return (
-    <Card className="p-4">
-      <h2 className="text-sm font-semibold text-white">Activity</h2>
-      <p className="text-xs text-[#8b949e] mt-0.5 mb-3">What the desk has done, newest first.</p>
-      {rows.length === 0 ? (
-        <p className="text-xs text-[#8b949e]">Nothing has happened yet.</p>
-      ) : (
-        <ul className="divide-y divide-[#21262d]">
-          {rows.map((e, i) => (
-            <li key={`${e.time}-${i}`} className="py-2 flex items-start gap-2.5">
-              <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${LOG_DOT[e.kind] ?? LOG_DOT.brief}`} title={LOG_LABEL[e.kind] ?? 'Note'} />
-              <span className="sr-only">{LOG_LABEL[e.kind] ?? 'Note'}:</span>
-              <span className="text-xs text-[#8b949e] leading-relaxed flex-1 min-w-0 break-words">{e.text}</span>
-              <span className="text-[10px] text-[#484f58] font-mono whitespace-nowrap pt-0.5">{timeAgo(e.time)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-export default function TradingDesk() {
-  const { state, status, actions } = useDesk();
-  const auto = !!state.settings?.auto;
-  const savedCount = useMemo(() => Object.values(state.watch ?? {}).reduce((n, w) => n + Object.keys(w ?? {}).length, 0), [state.watch]);
-  const holding = useMemo(() => Object.keys(state.account?.positions ?? {}).length > 0, [state.account]);
-  const call = useMemo(() => todaysCall(state.last, savedCount, holding), [state.last, savedCount, holding]);
-
-  const navActions = (
-    <>
-      <button type="button" className={BTN} onClick={() => actions.runNow()} disabled={status.running}>
-        {status.running ? 'Running…' : 'Run now'}
-      </button>
-      <button type="button" onClick={() => actions.setAuto(!auto)} aria-pressed={auto}
-        title={auto ? 'Approved trades are opened in the paper account. Click to pause.' : 'The desk keeps analysing and managing exits but opens no new trades. Click to resume.'}
-        className={`px-3 py-1.5 rounded-md text-xs border whitespace-nowrap transition-colors ${
-          auto ? 'bg-green-500/15 border-green-500/30 text-green-300 hover:bg-green-500/25' : 'bg-[#21262d] border-[#30363d] text-[#8b949e] hover:text-white'}`}>
-        {auto ? 'Auto: on' : 'Auto: paused'}
-      </button>
-    </>
-  );
-
-  return (
-    <div className="min-h-screen bg-[#0d1117] text-white">
-      <AppNav badge={{ text: 'PAPER', tone: 'blue' }} actions={navActions} />
-      <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        <div>
-          <h1 className="text-lg font-semibold text-white">Trading Desk</h1>
-          <p className="text-xs text-[#8b949e] mt-0.5">Three agents work in order across crypto and six stock sectors: one reads each market, one looks for a line being broken, one decides. A day with no trade is a normal result.</p>
-        </div>
-
-        {status.stocks && !status.stocks.keySet && (
-          <Card className="p-3 flex flex-wrap items-center gap-3">
-            <p className="text-xs text-[#8b949e] flex-1 min-w-[14rem]">Add your free Twelve Data key to let the desk search stocks (pharma, AI, science, oil &amp; gas, utilities, tech).</p>
-            <button type="button" className={BTN} onClick={() => { window.location.hash = '#/paper?settings=stocks'; }}>Add key</button>
-          </Card>
-        )}
-
-        <PipelineStrip targets={SECTIONS} />
-        <CallBanner call={call} time={state.last?.time} auto={auto} />
-
-        <section id={SECTIONS.briefing} className="scroll-mt-36 lg:scroll-mt-20"><BriefingPanel /></section>
-        <section id={SECTIONS.scout} className="scroll-mt-36 lg:scroll-mt-20"><ScoutBoard /></section>
-        <section id={SECTIONS.analyst} className="scroll-mt-36 lg:scroll-mt-20"><AnalystReports /></section>
-        <section id="desk-radar" className="scroll-mt-36 lg:scroll-mt-20"><RadarPanel /></section>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-          <Activity log={state.log ?? []} />
-          <DeskGuide />
-        </div>
-      </main>
+const steps=[
+  ['The selloff','Dec 15 · Daily close','DOGE lost 9% over the week. Daily RSI was 28.9. Bitcoin was below its 200-day average, so the desk was waiting for a breakout.',Date.UTC(2026,11,16)],
+  ['A rebound worth watching','Dec 16 · 20:00 UTC','Buyers defended $0.04255 twice. The four-hour candle closed near its high at $0.04359. This is the first watch alert. A new low would cancel it.',Date.UTC(2026,11,16,20)],
+  ['Buyers followed through','Dec 17 · 00:00 UTC','DOGE closed at $0.04402, above the alert candle’s $0.04368 high. The recovery strengthened. The daily breakout rules still blocked a buy.',Date.UTC(2026,11,17)],
+  ['Three days later','Dec 19 · 20:00 UTC','A hypothetical entry at the next open of $0.04357 and exit at $0.04981 returned 12.1% after modeled costs. This exit was unknown at the alert.',Date.UTC(2026,11,19,20)]
+];
+function Replay(){
+  const [step,setStep]=useState(1);
+  const [title,when,body,end]=steps[step];
+  const points=example.map(([time,,,,close])=>({time:time+FOUR,close})).filter(p=>p.time<=end);
+  return <section className="td-box td-replay">
+    <div className="td-line"><span className="td-tag">Historical replay · December 2026</span><span> DOGE / USD</span></div>
+    <div className="td-steps">{['Selloff','Watch','Follow-through','Outcome'].map((s,i)=><button key={s} aria-pressed={step===i} onClick={()=>setStep(i)}>{s}</button>)}</div>
+    <div className="td-split"><div aria-live="polite"><small>{when}</small><h2>{title}</h2><p>{body}</p>
+      <button className="td-action" onClick={()=>setStep((step+1)%4)}>{step===3?'Start again ↺':'Next step →'}</button></div>
+      <div><div className="td-line"><b>{quote(points.at(-1).close)}</b><small>4h closes · Coinbase</small></div>
+        <Trace key={step} points={points} marker={steps[1][3]}/></div>
     </div>
-  );
+    {step===3 && <p>With the stricter simulation, entry came after confirmation at $0.04402. The target at $0.04696 returned 4.57% net. No order was sent.</p>}
+    <p className="td-foot">Original watch rule. Across nine coins, 25 of 82 alerts had positive 72-hour returns after estimated costs. The average was −2.47%. The test includes this example.</p>
+  </section>;
+}
+
+function decision(state,status,flags){
+  const groups=state.last?.groups ?? [];
+  const all=groups.flatMap(g=>g.analyses??[]);
+  const fills=all.filter(a=>a.sizeUsd);
+  const approved=all.filter(a=>a.decision!=='REJECT');
+  const held=Object.keys(state.account.positions);
+  const crypto=groups.find(g=>g.id==='crypto');
+  if(status.error) return ['Scan interrupted','The last scan failed. Previous results may be stale. See data status below.'];
+  if(!state.last) return ['Reading the market',status.detail || 'Waiting for the first scan to finish.'];
+  if(!groups.some(g=>g.scouts?.length)) return ['No fresh scan','Check your data sources and enabled sectors.'];
+  if(fills.length) return ['Paper trade opened',fills.map(a=>a.sym).join(', ')+' passed the entry checks. See the exit plan in Research.'];
+  if(approved.length) return ['Signal on hold',approved[0].sym+' · '+(approved[0].note ?? 'Waiting for execution checks.')];
+  if(flags.length) return ['Rebound on watch',(flags.length===1?flags[0].sym+' recovered':flags.length+' assets recovered')+' from a recent low. These alerts do not open positions.'];
+  if(held.length) return ['Managing positions','Monitoring '+held.join(', ')+'. No new entry qualified this scan.'];
+  if(all.some(a=>a.waiting)) return ['Waiting for a pullback','A stock setup is waiting for its limit price.'];
+  if(crypto?.brief?.regime?.distAnchorPct<0 && !crypto.brief.allowLong) return ['Waiting for a breakout','Bitcoin is below its '+crypto.brief.regime.anchorLabel+'. Crypto breakout buys are paused. Rebound alerts run separately.'];
+  return ['No new entry','No setup cleared every entry check. Select an asset below to see what is missing.'];
+}
+
+function explanation(s,g,d,a,flag){
+  if(d?.stale) return ['Data on hold',d.stale];
+  if(s.held) return ['Position open','The desk is monitoring the exit plan. See Entry checks in Research.'];
+  if(a) return [a.sizeUsd?'Opened on paper':a.waiting?'Waiting for price':a.decision==='REJECT'?'Entry declined':'Approved',a.note ?? a.summary];
+  if(flag?.plan) return ['Rebound watch',flag.plan.state+'. '+(flag.market===false
+    ? 'Bitcoin did not bounce after a three-day drop of at least 5%.'
+    : 'See History for the simulated entry and exit checks.')];
+  if(flag) return [flag.confirmed?'Follow-through observed':'Rebound watch',flag.confirmed ?
+    'A four-hour candle closed above '+quote(flag.high)+'. The breakout strategy still has separate entry checks.' :
+    'Watch for a four-hour close above '+quote(flag.high)+'. A retest of '+quote(flag.low)+' cancels this alert.'];
+  if(s.verdict==='WATCH') return ['On watch',s.reason+'. Waiting for '+s.trigger+'.'];
+  if(g.kind==='crypto' && d){
+    if(!g.brief?.allowLong && g.brief?.regime?.distAnchorPct<0) return ['Trend filter blocked','Bitcoin must recover above its '+g.brief.regime.anchorLabel+'. '+s.sym+' also needs a daily close above both its prior 20-day high and its 50-day average.'];
+    if(!g.brief?.allowLong) return ['Market filter blocked','Check the market briefing for the current restriction.'];
+    return ['Waiting for a breakout','The daily close must clear '+quote(Math.max(d.ema50,d.high))+' to pass the trend and range checks. The desk then checks fees and entry price.'];
+  }
+  return ['Waiting',s.reason];
+}
+
+function Explorer({groups,flags,selected,pick,filter,setFilter}){
+  const {state}=useDesk();
+  const [chart,showChart]=useState(false);
+  const rows=groups.flatMap(g=>(g.scouts??[]).map(s=>{
+    const a=g.analyses?.find(x=>x.sym===s.sym), flag=flags.find(r=>r.sym===s.sym);
+    const score=a?.sizeUsd?6:flag?5:s.held?4:a?3:s.verdict==='WATCH'?2:0;
+    return {s,g,a,flag,score,d:state.last.snapshots?.[s.sym]};
+  })).sort((x,y)=>y.score-x.score);
+  const matches=rows.filter(({s})=>(s.sym+' '+coinMeta(s.sym).name).toLowerCase().includes(filter.trim().toLowerCase()));
+  const row=matches.find(x=>x.s.sym===selected)??matches[0];
+  const {s,g,d,a,flag}=row??{};
+  const [label,why]=row?explanation(s,g,d,a,flag):[];
+  const intraday=flag && state.last?.charts?.[s.sym];
+  const points=intraday ?? d?.points;
+  return <section className="td-box td-explorer">
+    <div className="td-list">
+      <h2>Asset review</h2>
+      <input type="search" aria-label="Find an asset" placeholder="Search symbols or names" value={filter} onChange={e=>{setFilter(e.target.value);showChart(false);}}/>
+      <div className="td-scroll">{matches.map(x=><button key={x.g.id+x.s.sym} aria-pressed={x===row} onClick={()=>{pick(x.s.sym);showChart(false);}}>
+        <b>{x.s.sym}</b><span>{x.a?.sizeUsd?'Opened':x.flag?'Rebound':x.s.held?'Holding':x.a?'Reviewed':x.s.verdict==='WATCH'?'Watch':'Waiting'}</span><span>›</span>
+      </button>)}</div>
+    </div>
+    {row?<div className="td-focus" key={s.sym}>
+      <div className="td-line"><h2>{coinMeta(s.sym).name} <small> {s.sym}</small></h2><span className="td-tag">{label}</span></div>
+      <p>{why}</p>
+      {points?.length>0 && <><div className="td-line"><b>{quote(points.at(-1).close)}</b><small>{intraday?'4h close · '+stamp(points.at(-1).time):points.length+' daily closes · '+new Date(d.time).toISOString().slice(0,10)}</small></div>
+      <Trace points={points} daily={!intraday} marker={flag?.time}/></>}
+      <details><summary>What the indicators mean</summary>
+        {d && <p>Daily RSI (14) is {d.rsi?.toFixed(1)??'unavailable'}. {g.kind==='crypto'?'RSI affects ranking. It cannot veto a breakout by itself. Shorter timeframes can disagree.':''}</p>}
+        {g.kind==='crypto' && d && <p>Prior 20-day high {quote(d.high)} · 50-day exponential average {quote(d.ema50)}. A rebound watch requires a weak week, low daily RSI and a strong four-hour recovery from a 24-hour low.</p>}
+        {flag && <p>Watch triggered {stamp(flag.time)} at {quote(flag.price)}. {g.brief?.regime?.distAnchorPct<0?'Bitcoin is below its long-term average, so the desk has paused breakout buys.':''}</p>}
+        {!flag && <p>{s.reason}</p>}
+      </details>
+      <button className="td-link" onClick={()=>showChart(!chart)}>{chart?'Hide technical chart':'Open technical chart ↗'}</button>
+      {chart && <DeskChart sym={s.sym} plan={a?.plan} position={state.account.positions[s.sym]}/>}
+    </div>:<div className="td-empty">{rows.length?'No match in the current scan.':'Assets appear after the first successful scan.'}</div>}
+  </section>;
+}
+
+function Plan({plan}){
+  return <div className="td-plan">
+    <b>{plan.state}</b>
+    {plan.entry && <p>Entry {quote(plan.entry)} · Stop {quote(plan.stop)} · Target {quote(plan.target)}<br/>
+      {plan.exit ? <>Exit {quote(plan.exit)} · Net {fmtPct(plan.net,2)}</> : <>Time limit {stamp(plan.deadline)}</>}
+    </p>}
+  </div>;
+}
+
+function History({state}){
+  const [type,choose]=useState('Rebounds');
+  const rows=type==='Rebounds'?(state.rebounds??[]):type==='Skipped'?(state.review??[]):state.log??[];
+  return <section className="td-box"><div className="td-steps">{['Rebounds','Skipped','Activity'].map(t=><button key={t} aria-pressed={type===t} onClick={()=>choose(t)}>{t}</button>)}</div>
+    {type==='Skipped' && <p>First quote to the seventh later daily close, before costs. Observations may overlap.</p>}
+    {type==='Rebounds' && <p>Simulation only. Bitcoin must close up on the alert bar while still down at least 5% over three days. The next four-hour candle must close above the alert high without touching its low. Entry uses the following open. Exit at the low, twice the initial risk above entry, or 72 hours after the alert. Results update on closed candles and include estimated costs.</p>}
+    {type==='Rebounds' && <details className="td-validation">
+      <summary>How the revised rules tested · simulation only</summary>
+      <p>Mean return per trade after 0.9% fees and 0.1% slippage per side. Several coins can signal at once.</p>
+      <table><thead><tr><th>Sample</th><th>Wins</th><th>Mean</th></tr></thead>
+        <tbody><tr><td>2026 · design</td><td>10 / 10</td><td>+4.60%</td></tr>
+        <tr><td>2022–25 · tuning</td><td>12 / 23</td><td>+1.76%</td></tr>
+        <tr><td>2018–21 · held out</td><td>2 / 10</td><td>−3.49%</td></tr></tbody></table>
+      <p>These signals failed the independent historical test. They never submit orders.</p>
+    </details>}
+    {!rows.length && <p>No records yet.</p>}
+    <div className="td-log">{rows.map((r,i)=><article key={r.key??i}>
+      <small>{stamp(r.time)}</small><div><b>{r.sym}</b> {r.text ?? r.reason ?? (r.plan?'Rebound watch':r.confirmed?'Follow-through at '+stamp(r.confirmed):'Rebound observed')}
+        {r.price && <span> · {quote(r.price)} {r.change!=null && fmtPct(r.change)}</span>}{r.plan && <Plan plan={r.plan}/>}</div>
+    </article>)}</div>
+  </section>;
+}
+
+export default function TradingDesk(){
+  const {state,status,actions}=useDesk();
+  const [tab,setTab]=useState('Overview');
+  const [selected,pick]=useState('');
+  const [filter,setFilter]=useState('');
+  const [report,select]=useState('Market briefing');
+  const Report=reports[report];
+  const auto=state.settings.auto;
+  const groups=state.last?.groups??[];
+  const flags=status.error?[]:(state.rebounds??[]).filter(r=>state.last?.active?.includes(r.key) && r.expires>state.last.time);
+  const [title,body]=decision(state,status,flags);
+  const notices=[status.error,status.notice,status.stocks?.error,state.last?.missing?.length?'Missing four-hour data for '+state.last.missing.join(', '):null].filter(Boolean);
+  return <div className="min-h-screen">
+    <AppNav badge={{text:'PAPER',tone:'blue'}}/>
+    <main className="td">
+      <div className="td-line td-head"><div><h1>Trading Desk</h1>
+        <small role="status">{status.running?'Scanning…':state.last?'Updated '+timeAgo(state.last.time):'Waiting for data'} · Paper trading {auto?'on':'paused'}</small></div>
+        <div className="td-buttons"><button disabled={status.running || status.leader===false} onClick={()=>actions.runNow()}>↻  Run scan</button>
+          <button onClick={()=>actions.setAuto(!auto)}>{auto?'Pause entries':'Resume entries'}</button></div>
+      </div>
+      <div className="td-tabs">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+      {notices.length>0 && <details className="td-warning"><summary>Data status · {status.error?'Scan failed':'Some data unavailable'}</summary>{notices.map((n,i)=><p key={i}>{n}</p>)}</details>}
+      <div key={tab} className="td-body">
+      {tab==='Overview' && <>
+        <section className="td-box td-hero">
+          <div><div className="td-kicker"><i/> Latest decision</div><h2>{title}</h2><p>{body}</p>
+            <button className="td-link" onClick={()=>{select('Entry checks');setTab('Research');}}>Review entry checks →</button>
+          </div>
+          <aside><h3>Rebound alerts</h3>
+            {flags.length?<div className="td-pills">{flags.map(f=><button key={f.key} onClick={()=>{setFilter('');pick(f.sym);}}>{f.sym}{f.plan?.entry?' ✓':''}</button>)}</div>:
+              <p>{status.error?'Scan unavailable.':state.last?.active?'No active alerts.':state.settings.sectors?.crypto===false?'Crypto scans are off.':'Waiting for fresh four-hour data.'}</p>}
+            <button className="td-link" onClick={()=>setTab('DOGE replay')}>Replay December 16 →</button>
+          </aside>
+        </section>
+        <Explorer groups={groups} flags={flags} selected={selected} pick={pick} filter={filter} setFilter={setFilter}/>
+      </>}
+      {tab==='Research' && <><div className="td-steps">{Object.keys(reports).map(t=><button key={t} aria-pressed={report===t} onClick={()=>select(t)}>{t}</button>)}</div><Report/></>}
+      {tab==='History' && <History state={state}/>}
+      {tab==='DOGE replay' && <Replay/>}
+      </div>
+      <footer><Link to="/paper">Paper portfolio ↗</Link><Link to="/paper?settings=notifications">Alert settings ↗</Link>
+        <Link to="/paper?settings=stocks">{status.stocks?.keySet?'Stock data':'Connect stocks'} ↗</Link>
+        <Link to="/live">Live order status ↗</Link></footer>
+    </main>
+  </div>;
 }

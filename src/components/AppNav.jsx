@@ -52,12 +52,13 @@ export default function AppNav({ badge = null, actions = null, subRow = null }) 
             </NavLink>
           ))}
           {badge && (
-            <span className={`ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${TONES[badge.tone] ?? TONES.grey}`}>{badge.text}</span>
+            <span className={`hidden lg:inline ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${TONES[badge.tone] ?? TONES.grey}`}>{badge.text}</span>
           )}
         </nav>
 
         <div className="flex items-center gap-2 lg:flex-1 lg:justify-end">
           <div className="hidden lg:flex items-center gap-2">{actions}</div>
+          {badge && <span className={`lg:hidden rounded text-[10px] font-semibold border px-2 py-1 ${TONES[badge.tone]}`}>{badge.text}</span>}
           {user ? (
             <>
               <span className={`text-sm font-semibold truncate max-w-[10rem] ${isAdmin ? 'text-[#bc8cff]' : 'text-white'}`}>{displayName}</span>

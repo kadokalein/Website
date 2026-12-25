@@ -85,7 +85,7 @@ for (let d = 260; d < cal.length - 1; d++) {
       id: s.id, label: s.label, kind: 'stock', benchmark: s.benchmark, gauge: s.gauge, market,
       regimeD1: daily.SPY, sectorD1: daily[s.benchmark] ?? null, gaugeD1: s.gauge ? daily[s.gauge] ?? null : null,
       headlines: null, fees: STOCK_FEES, rsRank, sectorRank: sectorRank[s.id] ?? 50, marketOpen: true,
-      riskMult: s.riskMult, maxPositionPct: 20,
+      riskMult: s.riskMult, maxPositionPct: 25,
     };
   }).filter((g) => Object.keys(g.market).length && g.regimeD1?.length >= 200);
   const res = runDesk({ now, account: acct, groups, watch, livePrices, external: { sessionLow, sessionOpen }, config });

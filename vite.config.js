@@ -8,8 +8,8 @@ import react from '@vitejs/plugin-react'
 //                                   so asset paths are relative (./) — see capacitor.config.json
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
-  base: mode === 'ios' ? './' : '/Website/',
+  base: mode === 'cpanel' ? '/' : mode === 'ios' ? './' : '/Website/',
   build: {
-    outDir: mode === 'ios' ? 'dist-ios' : 'dist',
+    outDir: mode === 'cpanel' ? 'dist-cpanel' : mode === 'ios' ? 'dist-ios' : 'dist',
   },
 }))

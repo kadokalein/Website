@@ -32,3 +32,4 @@ dist-ssr
 
 # Strategy lab price downloads (scripts/lab/fetch-data.mjs)
 scripts/lab/data/
+dist-cpanel

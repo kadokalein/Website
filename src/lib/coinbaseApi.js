@@ -348,7 +348,7 @@ async function req(apiKey, apiSecret, method, path, body, params, origin, proxie
 
   const detail = coinbaseErrorText(json, text);
   if (proxied && json?.error === 'proxy_forbidden_origin') {
-    throw new CoinbaseError('proxy_forbidden_origin', 'The local proxy only answers this site at kadokalein.github.io or localhost.', { status: res.status });
+    throw new CoinbaseError('proxy_forbidden_origin', 'The local proxy is configured for another website.', { status: res.status });
   }
   if (proxied && (json?.error === 'proxy_upstream_error' || json?.error === 'proxy_timeout')) {
     throw new CoinbaseError('proxy_upstream',
@@ -404,8 +404,8 @@ export function describeCoinbaseError(err, { keyType = null, proxyUrl = PROXY_UR
     case 'proxy_forbidden_origin':
       return { kind, status, detail,
         title: 'The local proxy refused this page',
-        summary: 'The local proxy only works with this site opened from https://kadokalein.github.io (or localhost on this computer).',
-        steps: ['Open the site at https://kadokalein.github.io/Website/ and try again.'] };
+        summary: 'This site is not the origin selected when the local proxy started.',
+        steps: ['Verify your site address, then restart the local proxy with the exact HTTPS origin shown below.'] };
     case 'order_rejected':
       return { kind, status, detail,
         title: 'Coinbase rejected the order',

@@ -6,8 +6,8 @@ import { ADMIN_EMAIL } from '../../lib/supabase';
 import { loadKeys, loadProxyPref } from '../../lib/coinbaseKeys';
 import { onPendingConfirmations, pendingConfirmations, respondToConfirmation } from '../../lib/notify';
 import { useDesk } from '../DeskProvider';
-import { loadLive, onLive, setMode } from '../live/liveStore';
-import { closeLivePosition, LIVE_RULES } from '../live/liveTrader';
+import { loadLive, onLive, setMode, saveLive } from '../live/liveStore';
+import { closeLivePosition, LIVE_RULES, liveLimits } from '../live/liveTrader';
 import NotificationSettings from './NotificationSettings';
 import { Badge, Card, SectionLabel, CoinChip, BTN } from './atoms';
 import { fmtUsd, fmtPrice, fmtPct, timeAgo } from './format';
@@ -21,9 +21,9 @@ const MODES = [
   { id: 'confirm', label: 'Auto Trade W/Confirmations' },
 ];
 
-const RISK_TEXT = [
+const riskText = rules => [
   'This places REAL orders on Coinbase with your money.',
-  `Each trade risks about ${LIVE_RULES.riskPct}% of your Coinbase balance; at most ${LIVE_RULES.maxPositions} positions (${LIVE_RULES.maxPerSector} per sector); no new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
+  `Estimated stop risk up to ${rules.riskPerTradePct}% of your Coinbase balance. Up to ${rules.maxPositionPct}% per position and ${rules.maxInvestedPct}% invested. Gaps and unfilled stops can cause larger losses. At most ${rules.maxPositions} positions (${rules.maxPerSector} per sector); no new buys after a ${LIVE_RULES.dailyLossPct}% loss in a day.`,
   IS_NATIVE
     ? 'It copies the Trading Desk\'s paper decisions, and runs only while this app is open on screen — iPhone pauses apps in the background. Keep the phone on a charger with the app open (and "Keep the screen on" switched on).'
     : 'It copies the Trading Desk\'s paper decisions, and runs only while this site is open in a browser on this computer with the local proxy running.',
@@ -56,11 +56,12 @@ export default function LiveAutoTradePanel() {
   const ready = isAdmin && keys?.apiKey && proxyOn;
   const native = useSyncExternalStore(onNativeSettings, nativeSettings, nativeSettings);
 
+  const rules = liveLimits(live);
   function choose(mode) {
     if (mode === live.mode) return;
     if (mode !== 'off') {
       if (!ready) return;
-      if (!window.confirm(RISK_TEXT)) return;
+      if (!window.confirm(riskText(rules))) return;
     }
     setMode(mode, mode === 'off' ? user?.email ?? null : user?.email ?? 'admin');
   }
@@ -76,8 +77,17 @@ export default function LiveAutoTradePanel() {
           <Badge tone={live.mode === 'off' ? 'grey' : 'red'}>{live.mode === 'off' ? 'OFF' : 'LIVE — REAL MONEY'}</Badge>
         </div>
         <p className="text-[11px] text-[#8b949e] mt-1 leading-relaxed">
-          Copies the Trading Desk&apos;s decisions onto your Coinbase account: when the paper account opens a trade, this buys the same coin or stock (sized to risk {LIVE_RULES.riskPct}% of your Coinbase balance); when the paper account closes it, this sells.
+          Copies eligible long trades from the paper desk. Gaps and unfilled stops can exceed the estimated risk.
         </p>
+      </div>
+      <div className="rounded-xl bg-black/20 p-4 text-sm">
+        <label className="flex gap-2 items-center font-medium">
+          <input type="checkbox" checked={live.expanded === true} disabled={!isAdmin || live.mode !== 'off'}
+            onChange={e => saveLive({ expanded: e.target.checked })} />
+          Expanded live limits
+        </label>
+        <p className="mt-2">{rules.maxPositionPct}% per position · {rules.maxInvestedPct}% invested · {rules.maxPositions} positions</p>
+        <p className="mt-1 text-xs text-slate-400">Change only when off. Estimated stop risk up to {rules.riskPerTradePct}% on confirmed trends, 1% otherwise. Combined limit 3%. Higher exposure can increase losses.</p>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">

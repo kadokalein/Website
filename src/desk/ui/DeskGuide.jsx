@@ -20,8 +20,8 @@ const STOCK_RULES = [
 ];
 
 const RULES = [
-  'At most 1% of the account is at risk on any one trade.',
-  'At most 3 positions at once, at most 2 in one sector, and 2 new trades a day.',
+  'Paper stop risk starts at 1%. Up to 1.15% requires an uptrend, positive 30-day return, at least 1.2× volume and a close in the top 35% of the day. A Fear & Greed reading of 80 or higher blocks the increase.',
+  'At most 4 paper positions and 85% invested at entry, at most 2 in one sector, and 2 new trades a day.',
   'It stops opening trades for the day after a 2% loss.',
   'It only buys where the Briefing allows it — no forcing trades on quiet days.',
   'Crypto trades must be big enough that Coinbase\'s roughly 1.8% round-trip fees are a small part of the risk.',
@@ -120,7 +120,7 @@ export default function DeskGuide() {
       </div>
 
       <div className="rounded-lg border border-[#30363d] bg-[#1c2128] p-3 space-y-3">
-        <SectionLabel className="mb-1">Track record (backtests)</SectionLabel>
+        <SectionLabel className="mb-1">Earlier strategy backtests · previous limits</SectionLabel>
         {RECORDS.map((r) => <TrackRecord key={r.title} record={r} />)}
         <p className="text-[11px] text-[#8b949e] leading-relaxed">Worst drop is the largest peak-to-trough fall along the way.</p>
 

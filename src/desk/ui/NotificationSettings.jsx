@@ -24,7 +24,7 @@ const PERMISSION_BADGE = {
 const EVENTS = [
   ['paperTrades', 'Paper trades the desk opens or closes'],
   ['liveTrades', 'Real trades on Coinbase (always recommended)'],
-  ['signals', 'New trade signals the desk finds'],
+  ['signals', 'Trade signals and four-hour rebound watches'],
 ];
 
 function Toggle({ on, onChange, label, disabled = false }) {

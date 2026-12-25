@@ -1,3 +1,4 @@
+import { EquityHistory, Allocation } from '../components/Overview';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppNav from '../components/AppNav';
@@ -194,11 +195,12 @@ function ClosedTrades({ trades }) {
 // ─── Settings ─────────────────────────────────────────────────────────────────
 function Settings({ settings, risk, actions }) {
   const rules = [
-    ['Risk per trade', `${risk.riskPerTradePct}% of equity, fees included, if the stop is hit`],
+    ['Estimated stop risk', `1% normally, up to ${risk.riskPerTradePct}% on confirmed trends`],
+    ['Maximum invested', `${risk.maxInvestedPct}% across positions at entry`],
     ['Max position size', `${risk.maxPositionPct}% of equity`],
     ['Max open positions', String(risk.maxPositions)],
     ['Max positions per sector', String(risk.maxPerSector ?? 2)],
-    ['Stocks', 'no commission on Coinbase; position ≤ 20% of equity (overnight-gap cap); pharma at half size'],
+    ['Stocks', '20% normally, 25% on confirmed trends. Pharma stays capped at 20% with half the risk budget'],
     ['Max new trades per day', String(risk.maxNewTradesPerDay)],
     ['Daily loss limit', `${risk.dailyLossLimitPct}% — no new entries for the rest of the day`],
     ['Max open risk', `${risk.maxOpenRiskPct}% of equity across all open stops`],
@@ -316,7 +318,7 @@ function SectorToggles({ settings, actions }) {
 }
 
 export default function PaperTrading() {
-  const { state, status, prices, summary, actions, config } = useDesk();
+  const { state, status, prices, summary, actions, config, sync } = useDesk();
   useEffect(() => {
     const m = window.location.hash.match(/settings=(stocks|notifications)/);
     if (m) setTimeout(() => document.getElementById(`settings-${m[1]}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
@@ -325,8 +327,7 @@ export default function PaperTrading() {
   const positions = Object.values(account.positions ?? {});
   const trades = account.trades ?? [];
   const risk = config.risk;
-  const equity = summary.equity;
-  const idlePct = equity > 0 ? (account.cash / equity) * 100 : 0;
+
 
   function handleClose(sym) {
     if (!confirm(`Close the ${sym} paper position at the live price?`)) return;
@@ -338,22 +339,13 @@ export default function PaperTrading() {
       <AppNav badge={{ text: 'SIMULATED', tone: 'blue' }} actions={<Link to="/desk" className={BTN}>Open Trading Desk</Link>} />
 
       <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        <div className="space-y-1">
-          <p className="text-sm text-[#8b949e] leading-relaxed">
-            This is the paper account the Trading Desk trades — $5,000 of simulated money that pays real Coinbase costs
-            (crypto: {(config.fees.taker * 100).toFixed(1)}% per side; stocks: no commission) and slippage, so the numbers here are what live trading would have looked like.
-          </p>
-          <div className="text-[11px] text-[#484f58]">
-            {status.running
-              ? `The desk is running now${status.detail ? ` — ${status.detail}` : ''}.`
-              : `Last desk run ${timeAgo(status.lastRun)}.`}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
-          <Stat label="Account value" value={fmtUsd(equity)}
-            sub={<span className={`font-mono ${toneFor(summary.totalPct)}`}>{fmtPct(summary.totalPct, 2)} total</span>} />
-          <Stat label="Cash" value={fmtUsd(account.cash)} sub={`${idlePct.toFixed(0)}% idle`} />
+        <h1>Paper portfolio</h1>
+        {sync.phase !== 'local' && <div role="status" className="text-sm text-blue-300">Admin · {sync.phase === 'saving' ? 'Saving…' : ['synced', 'conflict'].includes(sync.phase) ? `Synced · ${new Date(sync.time).toLocaleString()}` : 'Sync paused'}</div>}
+        <p className="muted">Simulated fills with estimated costs · {status.running ? 'Updating' : 'Last scan ' + timeAgo(status.lastRun)}</p>
+        <div className="overview"><EquityHistory/><Allocation portfolio/></div>
+        <details>
+          <summary className="muted mb-3">Performance and daily results · {fmtUsd(account.cash)} cash</summary>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
           <Stat label="Closed trades" value={summary.trades}
             sub={summary.winRate != null ? `${summary.winRate.toFixed(0)}% win rate` : '—'} />
           <Stat label="Profit factor" value={summary.profitFactor != null ? summary.profitFactor.toFixed(2) : '—'} sub="wins ÷ losses" />
@@ -363,6 +355,7 @@ export default function PaperTrading() {
         </div>
 
         <DailyResults summary={summary} lastRun={status.lastRun} />
+        </details>
 
         <Card className="overflow-hidden">
           <div className="px-4 py-3 border-b border-[#30363d] flex flex-wrap items-center justify-between gap-2">
@@ -372,7 +365,7 @@ export default function PaperTrading() {
           </div>
           {positions.length === 0 ? (
             <div className="px-4 py-6 text-sm text-[#8b949e] leading-relaxed">
-              No open positions. The desk only opens a trade when a chart closes through its line in an allowed direction — see the{' '}
+              No open positions. See the{' '}
               <Link to="/desk" className="text-[#58a6ff] hover:underline">Trading Desk</Link> for today's call.
             </div>
           ) : (

@@ -4,8 +4,8 @@
 // closes it, this sells. It runs only while the site is open in a browser with
 // the owner's local proxy running.
 //
-// Rules: 1% of live equity at risk per trade, at most 3 open positions and 2 per
-// sector, no new buys after a 2% loss on the day, and Auto Trade pauses itself
+// Live limits are selected separately from the paper account.
+// No new buys after a 2% loss on the day, and Auto Trade pauses itself
 // after 3 failed orders in a row. Crypto gets a resting stop-loss order on
 // Coinbase; stocks cannot have one (Coinbase has no stock stop orders), so the bot
 // sells a stock itself when its price reaches the stop during market hours.
@@ -16,9 +16,11 @@ import { notify, askConfirm } from '../../lib/notify';
 import { pageLink } from '../../lib/platform';
 import { loadLive, saveLive, addLiveLog, pingLive, setMode } from './liveStore';
 
-export const LIVE_RULES = { riskPct: 1, maxPositions: 3, maxPerSector: 2, dailyLossPct: 2, maxFailures: 3, maxPositionPct: 25 };
-const CRYPTO_ROUND_TRIP = 0.018;   // Coinbase taker fee, both ways
-const SLIPPAGE = 0.001;
+import { STANDARD, EXPANDED, liveBudget } from '../engine/budget.js';
+
+export const LIVE_RULES = { dailyLossPct: 2, maxFailures: 3 };
+export const liveLimits = state => state.expanded === true ? EXPANDED : STANDARD;
+let latestPaper = {};
 const STOP_LIMIT_GAP = 0.015;      // crypto stop-limit sells up to 1.5% below the stop price
 const CONFIRM_TTL = 120_000;
 const MAX_ENTRY_DRIFT = 0.01;      // after a confirm, the price may not have run more than 1%
@@ -94,7 +96,7 @@ async function readAccount(c) {
       const b = await c.getPortfolioBreakdown(def.uuid);
       const bd = b?.breakdown ?? b ?? {};
       const total = Number(bd.portfolio_balances?.total_balance?.value);
-      if (total > 0) equity = total;
+      if (Number.isFinite(total) && total > 0 && (bd.portfolio_balances.total_balance.currency ?? 'USD') === 'USD') equity = total;
       const seen = new Set();
       for (const p of bd.equity_positions ?? []) {
         if (!p?.asset || seen.has(p.account_uuid)) continue;
@@ -103,11 +105,12 @@ async function readAccount(c) {
       }
     }
   } catch { /* fall back to cash + crypto at market prices */ }
+  const verified = equity != null;
   if (equity == null) {
     equity = cash;
     for (const [sym, qty] of Object.entries(crypto)) if (latestPrices[sym]) equity += qty * latestPrices[sym];
   }
-  return { equity, cash, crypto, equities };
+  return { equity, cash, crypto, equities, verified };
 }
 
 // Wrong-asset guard: CVX-USD on Coinbase is a crypto token, not Chevron.
@@ -168,6 +171,7 @@ async function placeEntry(c, plan) {
   const { sym, asset, sector, sectorLabel, stop, sizeUsd, clientOrderId } = plan;
   let prod;
   try { prod = await checkProduct(c, sym, asset); } catch (e) { addLiveLog('info', `Skipped ${sym}: ${e.message}`); return; }
+  if (loadLive().mode === 'off' || loadLive().positions[sym]) return;
   saveLive((s) => { s.positions[sym] = { sym, asset, sector, sectorLabel: sectorLabel ?? null, productId: prod.productId, qty: 0, entryPrice: plan.price, entryTime: Date.now(), stop, initialStop: stop, exitLevel: plan.exitLevel ?? null, stopOrderId: null, clientOrderId, orderId: null, status: 'pending', cost: 0 }; });
   let orderId = null;
   try {
@@ -286,6 +290,7 @@ async function exitPosition(c, sym, reason) {
     if (pos.stopOrderId) { try { await c.cancelOrders([pos.stopOrderId]); } catch { /* may already be filled or cancelled */ } }
     const prod = await checkProduct(c, sym, pos.asset);
     const acct = await readAccount(c);
+    if (pos.asset === 'stock' && !acct.verified) throw new Error('Stock holdings unavailable. Retrying exit next cycle.');
     const held = pos.asset === 'stock' ? acct.equities[sym] ?? 0 : acct.crypto[sym] ?? 0;
     const qty = floorTo(Math.min(pos.qty || held, held), prod.baseInc);
     if (!(qty > 0)) {
@@ -325,7 +330,8 @@ export function closeLivePosition(sym) {
 // ── One cycle, after every desk run ──────────────────────────────────────────
 // opened/closed: the desk's paper positions opened and trades closed in this run.
 export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paperPositions = {}, prices = {}, stockMarketOpen = false } = {}) {
-  latestPrices = { ...latestPrices, ...prices };
+  latestPrices = { ...prices };
+  latestPaper = paperPositions;
   latestMarketOpen = !!stockMarketOpen;
   if (loadLive().mode === 'off') return Promise.resolve();
   return serial(async () => {
@@ -342,12 +348,12 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
       const day = dayKey(now);
       saveLive((s) => {
         s.account = { equity: acct.equity, cash: acct.cash, time: now };
-        s.days[day] ??= { startEquity: acct.equity, realized: 0 };
+        if (acct.verified) s.days[day] ??= { startEquity: acct.equity, realized: 0 };
       });
       const today = loadLive().days[day];
-      const downPct = today.startEquity > 0 ? ((acct.equity - today.startEquity) / today.startEquity) * 100 : 0;
-      const halted = downPct <= -LIVE_RULES.dailyLossPct;
-      if (halted && !today.halted) {
+      const downPct = acct.verified && today?.startEquity > 0 ? ((acct.equity - today.startEquity) / today.startEquity) * 100 : 0;
+      const halted = !acct.verified || today?.halted || downPct <= -LIVE_RULES.dailyLossPct;
+      if (acct.verified && halted && !today.halted) {
         saveLive((s) => { s.days[day].halted = true; });
         addLiveLog('info', `Down ${downPct.toFixed(1)}% today — no new live buys until tomorrow (UTC).`);
         notify({ title: 'Live trading: daily loss limit reached', message: `Down ${downPct.toFixed(1)}% today. No new buys until tomorrow; exits still run.`, event: 'liveTrades', priority: 4, url: siteUrl('#/live') });
@@ -395,15 +401,16 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
           const handledKey = String(p.id);
           if (loadLive().handled[handledKey]) continue;
           saveLive((s) => { s.handled[handledKey] = now; });
-          const plan = sizeEntry(p, acct);
+          if (loadLive().mode === 'off') break;
+          const plan = sizeEntry(p, await readAccount(c));
           if (plan.skip) { addLiveLog('info', `Skipped ${p.sym}: ${plan.skip}`); continue; }
-          if (loadLive().mode === 'confirm') { requestConfirm(plan); continue; }
+          if (loadLive().mode === 'confirm') { requestConfirm(plan, p); continue; }
           await placeEntry(c, plan);
         }
       }
       const s = loadLive();
       const n = Object.keys(s.positions).length;
-      text = `Checked ${n} live position${n === 1 ? '' : 's'}; Coinbase balance ${money(acct.equity)} (cash ${money(acct.cash)}).`;
+      text = !acct.verified ? 'Portfolio value unavailable. New buys blocked.' : halted ? 'Daily loss limit active. New buys blocked.' : `Checked ${n} live position${n === 1 ? '' : 's'}; Coinbase balance ${money(acct.equity)} (cash ${money(acct.cash)}).`;
     } catch (e) {
       ok = false;
       text = `Live cycle failed: ${describeCoinbaseError(e).summary}`;
@@ -417,22 +424,30 @@ export function runLiveCycle({ now = Date.now(), opened = [], closed = [], paper
 // Size a live entry from a paper position. → plan or { skip: reason }
 function sizeEntry(p, acct) {
   const s = loadLive();
+  const rules = liveLimits(s);
+  const day = dayKey(Date.now());
+  const today = s.days[day];
+  if (p.meta?.extra || p.meta?.setup === 'EMA recovery') return { skip: 'research signal only' };
+  if (s.mode === 'off' || latestPaper[p.sym]?.id !== p.id || p.dir !== 1) return { skip: 'no active long paper signal' };
+  if (!acct.verified || !(today?.startEquity > 0)) return { skip: 'portfolio value unavailable' };
+  if (today.halted || acct.equity <= today.startEquity * (1 - LIVE_RULES.dailyLossPct / 100)) {
+    saveLive(state => { state.days[day].halted = true; });
+    return { skip: 'daily loss limit' };
+  }
   const open = Object.values(s.positions);
-  if (open.length >= LIVE_RULES.maxPositions) return { skip: `already ${LIVE_RULES.maxPositions} live positions` };
-  if (open.filter((x) => x.sector === p.sector).length >= LIVE_RULES.maxPerSector) return { skip: `already ${LIVE_RULES.maxPerSector} live positions in this sector` };
+  if (open.length >= rules.maxPositions) return { skip: `already ${rules.maxPositions} live positions` };
+  if (open.filter((x) => x.sector === p.sector).length >= rules.maxPerSector) return { skip: `already ${rules.maxPerSector} live positions in this sector` };
   if (s.positions[p.sym]) return { skip: 'already held live' };
   const asset = p.asset ?? 'crypto';
   if (asset === 'stock' && !latestMarketOpen) return { skip: 'the stock market is closed' };
-  const price = latestPrices[p.sym] ?? p.entry;
+  const price = latestPrices[p.sym];
+  if (!(price > 0)) return { skip: 'missing current quote' };
   // Dip buys fill on paper at their limit; if the price has since bounced, do not chase it live.
   if (price > p.entry * (1 + MAX_ENTRY_DRIFT)) return { skip: `price ${px(price)} is more than ${(MAX_ENTRY_DRIFT * 100).toFixed(0)}% above the desk's entry ${px(p.entry)} — not chasing` };
   const stopPct = (price - p.stop) / price;
   if (!(stopPct > 0)) return { skip: 'price is already at or below the stop' };
-  const costs = asset === 'crypto' ? CRYPTO_ROUND_TRIP + SLIPPAGE : SLIPPAGE;
-  const byRisk = (acct.equity * LIVE_RULES.riskPct) / 100 / (stopPct + costs);
-  const sizeUsd = Math.floor(Math.min(byRisk, (acct.equity * LIVE_RULES.maxPositionPct) / 100, acct.cash * 0.98) * 100) / 100;
-  const minimum = asset === 'stock' ? 1 : 1;
-  if (!(sizeUsd >= minimum)) return { skip: `not enough cash on Coinbase (would need at least ${money(minimum)}, have ${money(acct.cash)})` };
+  const sizeUsd = liveBudget(acct, open, latestPrices, p, price, rules);
+  if (sizeUsd < 1) return { skip: 'pending order or insufficient cash, exposure or risk capacity' };
   return {
     sym: p.sym, asset, sector: p.sector ?? 'crypto', sectorLabel: p.meta?.sectorLabel, price, stop: p.stop, stopPct,
     exitLevel: p.meta?.exitLevel ?? null, sizeUsd,
@@ -441,7 +456,7 @@ function sizeEntry(p, acct) {
 }
 
 // Ask the owner to confirm, then place the order only on "confirm" and only if the price has not run away.
-function requestConfirm(plan) {
+function requestConfirm(plan, paper) {
   const { promise } = askConfirm({
     id: plan.clientOrderId,
     title: `Confirm trade? BUY ${plan.sym} ~${money(plan.sizeUsd)}`,
@@ -452,12 +467,14 @@ function requestConfirm(plan) {
   addLiveLog('confirm', `Waiting for your Confirm: BUY ${plan.sym} ~${money(plan.sizeUsd)}.`);
   promise.then((decision) => serial(async () => {
     if (decision !== 'confirm') { addLiveLog('confirm', `${plan.sym}: ${decision === 'reject' ? 'rejected' : 'no answer in time'} — not placed.`); return; }
-    if (loadLive().mode === 'off') { addLiveLog('confirm', `${plan.sym}: confirmed, but automatic trading was switched off — not placed.`); return; }
+    if (loadLive().mode !== 'confirm') { addLiveLog('confirm', `${plan.sym}: confirmed, but automatic trading was switched off — not placed.`); return; }
     const now = latestPrices[plan.sym] ?? plan.price;
     if (now > plan.price * (1 + MAX_ENTRY_DRIFT)) { addLiveLog('confirm', `${plan.sym}: confirmed, but the price moved more than 1% while waiting — not placed.`); return; }
     const why = await blocker();
     if (why) { addLiveLog('error', `${plan.sym}: confirmed, but ${why}`); return; }
-    addLiveLog('confirm', `${plan.sym}: confirmed — placing the order.`);
-    await placeEntry(client(), { ...plan, price: now });
-  })).catch(() => {});
+    const c = client();
+    const checked = sizeEntry(paper, await readAccount(c));
+    if (checked.skip) { addLiveLog('confirm', `Skipped ${plan.sym}: ${checked.skip}`); return; }
+    await placeEntry(c, { ...checked, sizeUsd: Math.min(plan.sizeUsd, checked.sizeUsd) });
+  })).catch(() => addLiveLog('error', 'Could not complete the confirmed entry. Check order status.'));
 }

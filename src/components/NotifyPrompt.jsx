@@ -25,8 +25,8 @@ export default function NotifyPrompt() {
   const notNow = () => saveNotifySettings({ prompted: true });
 
   return (
-    <div role="dialog" aria-labelledby="notify-prompt-title"
-      className="fixed z-30 safe-bottom-4 left-4 right-4 sm:left-auto sm:w-80">
+    <div role="region" aria-labelledby="notify-prompt-title"
+      className="max-w-7xl mx-auto p-4 sm:px-6">
       <Card className="p-4 shadow-xl shadow-black/50">
         <div id="notify-prompt-title" className="text-sm font-semibold text-white">Turn on notifications?</div>
         <p className="text-xs text-[#8b949e] mt-1 leading-relaxed">

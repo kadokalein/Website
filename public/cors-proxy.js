@@ -3,7 +3,7 @@
 // Your API key never passes through here: the web page signs each request in your browser,
 // and this script only relays it to api.coinbase.com (Coinbase refuses signed requests
 // sent straight from a web page).
-/* global require, Buffer */
+/* global require, Buffer, process */
 'use strict';
 
 const http = require('http');
@@ -25,7 +25,14 @@ const DROP_RESPONSE_HEADERS = new Set([
 ]);
 
 // Web pages allowed to use this proxy.
-const ALLOWED_ORIGINS = new Set(['https://kadokalein.github.io']);
+// An owner may explicitly select ONE hosted HTTPS site at launch.
+// Never infer permission from the request's Origin header.
+const chosen = process.argv[2] || 'https://kadokalein.github.io';
+const site = new URL(chosen);
+if (site.protocol !== 'https:' || site.origin !== chosen || site.hostname.includes('*')) {
+  throw new Error('Specify the exact HTTPS origin without a path or trailing slash.');
+}
+const ALLOWED_ORIGINS = new Set([site.origin]);
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
 function allowedOrigin(origin) {
@@ -119,7 +126,8 @@ http.createServer((req, res) => {
     });
     upstream.end(body);
   });
-}).listen(PORT, () => {
+}).listen(PORT, '127.0.0.1', () => {
+  console.log('  Allowed hosted site:', site.origin);
   console.log(`✓ Coinbase CORS proxy running at http://localhost:${PORT}`);
   console.log(`  Forwarding → https://${TARGET_HOST}`);
   console.log(`  Health check: http://localhost:${PORT}/health`);

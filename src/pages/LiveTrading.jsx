@@ -442,10 +442,10 @@ export default function LiveTrading() {
                   {!IS_NATIVE && accountsError.kind.startsWith('proxy_') && accountsError.kind !== 'proxy_upstream' && (
                     <>
                       <div className="rounded bg-[#0d1117] border border-[#30363d] px-3 py-2 font-mono text-[10px] text-green-300 select-all whitespace-pre-wrap">
-                        {'cd ~/Downloads\nnode cors-proxy.js'}
+                        {`cd ~/Downloads\nnode cors-proxy.js${window.location.protocol === 'https:' ? ' ' + window.location.origin : ''}`}
                       </div>
                       <div className="text-[10px] text-[#8b949e]">
-                        The proxy runs only on your computer and just relays the requests this page signs to api.coinbase.com. If you downloaded cors-proxy.js before, download it again — the new version is stricter about which sites may use it.
+                        Check that the HTTPS address is your own site before running this command. The proxy runs on your computer and relays signed requests to api.coinbase.com. If you downloaded cors-proxy.js before, download it again — the new version is stricter about which sites may use it.
                         Safari may block this page from calling localhost; if it still can't connect after the proxy is running, use Chrome or Firefox.
                       </div>
                       <a
