@@ -13,7 +13,7 @@ import { setClaimUser } from './claims.js';
 import { scanDesk, findRebounds, tradeAlerts, signalAlerts, reboundAlert } from '../desk/scan.js';
 import { runLiveCycle } from '../desk/live/liveTrader.js';
 import { loadLive, setMode } from '../desk/live/liveStore.js';
-import { stockDataStatus } from '../desk/data/stocks.js';
+import { refreshStockDaily, stockDataStatus } from '../desk/data/stocks.js';
 import { usMarketStatus } from '../desk/data/usMarket.js';
 import { STOCK_SECTORS } from '../desk/universe.js';
 import { notify, saveNotifySettings } from '../lib/notify.js';
@@ -22,6 +22,7 @@ import { KEY_STORAGE, parseCoinbaseKeyJson } from '../lib/coinbaseKeys.js';
 import { TD_KEY_STORAGE } from '../lib/twelveData.js';
 
 const LEASE_S = 240;             // longer than a run can last (Supabase stops one after 150 s)
+const SCAN_MS = 90_000;          // a scan slower than this is recorded as failed
 const WORK_MS = 105_000;         // stop loading stock history after this
 const LIVE = 'pp_live_auto_v1';
 const LEDGER = 'pp_twelvedata_ledger_v1';
@@ -99,14 +100,21 @@ export async function runDeskServer() {
 
   const wanted = job.live_mode;
   if (loadLive().mode !== wanted) setMode(wanted, 'you');
+  let timer;
+  const tooLong = new Promise((_, no) => { timer = setTimeout(() => no(new Error('Reading the markets took too long. The next check tries again.')), SCAN_MS); });
+  tooLong.catch(() => {});
   try {
-    if (keys && (!key?.ok || started - (key.at ?? 0) > HOUR)) key = await checkKey(keys);
+    if (keys && (!key?.ok || started - (key.at ?? 0) > HOUR)) key = await Promise.race([tooLong, checkKey(keys)]);
     const before = await cacheGet(DAILY).catch(() => null);
     put(DAILY, before);
 
     const { revision, account, settings } = await readPortfolio(job.user_id);
     const st = { ...structuredClone(desk), account, settings };
-    const scan = await scanDesk({ now: started, st, settings: skipStocks ? { ...settings, sectors: { ...settings.sectors, ...Object.fromEntries(STOCK_SECTORS.map((x) => [x.id, false])) } } : settings, followStocks: Object.values(loadLive().positions).filter((p) => p.asset === 'stock').map((p) => p.sym) });
+    // Live prices and the chart download share Twelve Data's few requests a minute, so the download
+    // waits until trading is done. Started together, it would keep the scan waiting past Supabase's limit.
+    let download = null;
+    const scan = await Promise.race([tooLong, scanDesk({ now: started, st, loadStocks: (...args) => { download = args; }, settings: skipStocks ? { ...settings, sectors: { ...settings.sectors, ...Object.fromEntries(STOCK_SECTORS.map((x) => [x.id, false])) } } : settings, followStocks: Object.values(loadLive().positions).filter((p) => p.asset === 'stock').map((p) => p.sym) })]);
+    clearTimeout(timer);
     const saved = await savePortfolio(job.user_id, revision, st);
 
     // The research is good either way; the trades count only if they were saved.
@@ -135,12 +143,13 @@ export async function runDeskServer() {
     }
     const after = localStorage.getItem(DAILY);
     if (after && after !== before) await cacheSet(DAILY, after);
-    // Stock history loads in the background, a few symbols a minute; it is saved as it arrives.
-    while (stockDataStatus().refreshing && Date.now() - started < WORK_MS) await new Promise((r) => setTimeout(r, 1000));
+    // Stock history arrives a few symbols a minute and is saved as it does.
+    if (download) await Promise.race([refreshStockDaily(...download).catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, WORK_MS - (Date.now() - started))))]);
   } catch (e) {
     ok = false;
     note = String(e?.message ?? e);
   }
+  clearTimeout(timer);
   state.fails = ok ? 0 : (state.fails ?? 0) + 1;
   if (state.fails === 3) alert({ title: 'Trading server problem', message: `The last 3 checks failed: ${note}`, priority: 5, url: '#/live' });
   await settled(10_000);

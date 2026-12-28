@@ -15,7 +15,7 @@ function reset() {
     row: { enabled: true, live_mode: 'off', notify: { ntfy: { enabled: true, alertTopic: `pp-a-${'a'.repeat(22)}`, replyTopic: `pp-r-${'b'.repeat(22)}` }, events: { paperTrades: true, liveTrades: true, signals: false } } },
     state: {}, lease: null, status: null, cache: {}, claims: {}, ends: [],
     portfolio: { revision: 1, portfolio: { account: { version: 1, startBalance: 5000, cash: 5000, positions: {}, trades: [], days: [], signals: {}, createdAt: Date.now() - 9e8, lastUpdate: Date.now() - 1000 }, settings: { auto: true, shorts: false, sectors: {} } } },
-    cash: 1000, coins: {}, orders: [], posts: [], alerts: [], hook: null,
+    cash: 1000, coins: {}, orders: [], posts: [], alerts: [], hook: null, td: [], hang: false,
   });
 }
 const json = (v, status = 200) => new Response(v === undefined ? '' : JSON.stringify(v), { status });
@@ -99,6 +99,15 @@ function coinbase(url, body, method) {
 globalThis.fetch = async (input, { method = 'GET', body } = {}) => {
   const url = new URL(input), data = body ? JSON.parse(body) : undefined;
   if (url.hostname === 'db.test') return database(url, data, method);
+  if (url.hostname === 'api.twelvedata.com') {
+    world.td.push(url.pathname);
+    const syms = url.searchParams.get('symbol').split(',');
+    const one = (symbol) => (url.pathname === '/quote'
+      ? { symbol, open: '100', high: '101', low: '99', close: '100', previous_close: '100', volume: '10', is_market_open: true, timestamp: Math.floor(Date.now() / 1000), last_quote_at: Math.floor(Date.now() / 1000) }
+      : { status: 'ok', meta: { symbol }, values: Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2026, 11, 24) - i * 24 * H)).filter((d) => d.getUTCDay() % 6).map((d) => ({ datetime: d.toISOString().slice(0, 10), open: '100', high: '101', low: '99', close: '100', volume: '10' })) });
+    return json(syms.length === 1 ? one(syms[0]) : Object.fromEntries(syms.map((s) => [s, one(s)])));
+  }
+  if (url.hostname === 'api.coinbase.com' && world.hang) return new Promise(() => {});
   if (url.hostname === 'api.coinbase.com') { world.hook?.(url, data, method); return coinbase(url, data, method); }
   if (url.hostname === 'ntfy.sh') { world.alerts.push(data); return json({ time: 1 }); }
   return json({}, 503); // news and sentiment: unavailable
@@ -185,4 +194,33 @@ test('three failed orders in a row switch live trading off', async () => {
   globalThis.fetch = async (u, o = {}) => (o.method === 'POST' && String(u).endsWith('/orders') ? json({ success: false, error_response: { message: 'no' } }) : real(u, o));
   await runDeskServer(); globalThis.fetch = real;
   assert.equal(world.row.live_mode, 'off');
+});
+
+// Last, because they run on a faster clock: a Monday in market hours, 40 times normal speed.
+const RealDate = Date, realTimeout = setTimeout, SPEED = 40;
+function fastClock() {
+  const from = RealDate.now(), base = RealDate.UTC(2026, 11, 28, 16, 0, 20);
+  const now = () => base + (RealDate.now() - from) * SPEED;
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } };
+  globalThis.setTimeout = (f, ms = 0, ...a) => realTimeout(f, ms / SPEED, ...a);
+}
+// Supabase stops a check after 150 seconds, wherever it is.
+const supabaseLimit = () => new Promise((r) => setTimeout(() => r('stopped by Supabase'), 150_000));
+
+test('while stock charts are still downloading, live prices and trades come first and the check finishes', async () => {
+  reset(); fastClock(); settings.TWELVE_DATA_KEY = 'demo';
+  world.portfolio.portfolio.account.positions.NVDA = { id: 'n1', sym: 'NVDA', dir: 1, asset: 'stock', sector: 'semis', qty: 1, entry: 100, stop: 90, initialStop: 90, notional: 100, entryTime: Date.now() - 9e7, signalBar: Date.now() - 9e7, lastPrice: 100, high: 100, low: 100, fees: 0, meta: {} };
+  world.td = [];
+  assert.equal(await Promise.race([runDeskServer(), supabaseLimit()]), 'ok');
+  assert.match(world.td[0], /quote/);
+  assert.ok(world.td.some((p) => /time_series/.test(p)));
+  assert.ok(world.status.stocks.loaded > 0 && world.status.stocks.total > 70, JSON.stringify(world.status.stocks));
+  assert.ok(world.cache.stock_daily_v1);
+});
+test('a check that gets stuck is recorded as failed instead of vanishing', async () => {
+  reset(); world.hang = true;
+  assert.match(await Promise.race([runDeskServer(), supabaseLimit()]), /^problem: .*too long/);
+  assert.equal(world.ends[0].was_ok, false);
+  assert.equal(world.lease, null);
+  assert.equal(world.portfolio.revision, 1);
 });

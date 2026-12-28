@@ -65,8 +65,9 @@ function percentiles(values) {
   return out;
 }
 
+// loadStocks: starts the slow download of stock charts (the server holds it back until after trading).
 // followStocks: stocks held live, which always get a price. stockQuotes: false = spend nothing on live stock prices.
-export async function scanDesk({ now, st, settings, forceBriefing = false, step = () => {}, followStocks = [], stockQuotes: withQuotes = true }) {
+export async function scanDesk({ now, st, settings, forceBriefing = false, step = () => {}, followStocks = [], stockQuotes: withQuotes = true, loadStocks = refreshStockDaily }) {
   const sectorsOn = settings.sectors ?? {};
   // ── Agent 1 inputs: news, sentiment, balance (hourly) ──────────────────
   if (forceBriefing || now - (st.external.fetchedAt ?? 0) >= BRIEFING_MS) {
@@ -154,7 +155,7 @@ export async function scanDesk({ now, st, settings, forceBriefing = false, step 
       const heldStock = Object.values(st.account.positions).filter((p) => p.asset === 'stock').map((p) => p.sym);
       const liveStock = followStocks;
       const priority = [MARKET_BENCHMARK, ...EXTRA_GAUGES, ...enabledStock.map((s) => s.benchmark), ...heldStock, ...liveStock];
-      refreshStockDaily(list, { priority }).catch(() => {}); // background; this run uses what is already stored
+      Promise.resolve(loadStocks(list, { priority })).catch(() => {}); // background; this run uses what is already stored
       const { daily, stale } = await getStockDaily(list);
       Object.assign(stockDaily, daily);
 

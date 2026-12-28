@@ -4838,7 +4838,7 @@ function percentiles(values) {
 	}
 	return out;
 }
-async function scanDesk({ now, st, settings, forceBriefing = false, step = () => {}, followStocks = [], stockQuotes: withQuotes = true }) {
+async function scanDesk({ now, st, settings, forceBriefing = false, step = () => {}, followStocks = [], stockQuotes: withQuotes = true, loadStocks = refreshStockDaily }) {
 	const sectorsOn = settings.sectors ?? {};
 	if (forceBriefing || now - (st.external.fetchedAt ?? 0) >= BRIEFING_MS) {
 		step("briefing", "Reading headlines, sentiment and balance");
@@ -4950,13 +4950,14 @@ async function scanDesk({ now, st, settings, forceBriefing = false, step = () =>
 			const list = stockSymbols(sectorsOn);
 			const heldStock = Object.values(st.account.positions).filter((p) => p.asset === "stock").map((p) => p.sym);
 			const liveStock = followStocks;
-			refreshStockDaily(list, { priority: [
+			const priority = [
 				"SPY",
 				...EXTRA_GAUGES,
 				...enabledStock.map((s) => s.benchmark),
 				...heldStock,
 				...liveStock
-			] }).catch(() => {});
+			];
+			Promise.resolve(loadStocks(list, { priority })).catch(() => {});
 			const { daily, stale } = await getStockDaily(list);
 			Object.assign(stockDaily, daily);
 			const rsRaw = {}, etfRaw = {};
@@ -6712,6 +6713,7 @@ function requestConfirm(plan, paper) {
 }
 // src/server/desk.js
 var LEASE_S = 240;
+var SCAN_MS = 9e4;
 var WORK_MS = 105e3;
 var LIVE = "pp_live_auto_v1";
 var LEDGER = "pp_twelvedata_ledger_v1";
@@ -6837,8 +6839,13 @@ async function runDeskServer() {
 	});
 	const wanted = job.live_mode;
 	if (loadLive().mode !== wanted) setMode(wanted, "you");
+	let timer;
+	const tooLong = new Promise((_, no) => {
+		timer = setTimeout(() => no(/* @__PURE__ */ new Error("Reading the markets took too long. The next check tries again.")), SCAN_MS);
+	});
+	tooLong.catch(() => {});
 	try {
-		if (keys && (!key?.ok || started - (key.at ?? 0) > HOUR)) key = await checkKey(keys);
+		if (keys && (!key?.ok || started - (key.at ?? 0) > HOUR)) key = await Promise.race([tooLong, checkKey(keys)]);
 		const before = await cacheGet(DAILY).catch(() => null);
 		put(DAILY, before);
 		const { revision, account, settings } = await readPortfolio(job.user_id);
@@ -6847,9 +6854,13 @@ async function runDeskServer() {
 			account,
 			settings
 		};
-		const scan = await scanDesk({
+		let download = null;
+		const scan = await Promise.race([tooLong, scanDesk({
 			now: started,
 			st,
+			loadStocks: (...args) => {
+				download = args;
+			},
 			settings: skipStocks ? {
 				...settings,
 				sectors: {
@@ -6858,7 +6869,8 @@ async function runDeskServer() {
 				}
 			} : settings,
 			followStocks: Object.values(loadLive().positions).filter((p) => p.asset === "stock").map((p) => p.sym)
-		});
+		})]);
+		clearTimeout(timer);
 		const saved = await savePortfolio(job.user_id, revision, st);
 		Object.assign(desk, {
 			watch: {
@@ -6909,11 +6921,12 @@ async function runDeskServer() {
 		}
 		const after = localStorage.getItem(DAILY);
 		if (after && after !== before) await cacheSet(DAILY, after);
-		while (stockDataStatus().refreshing && Date.now() - started < WORK_MS) await new Promise((r) => setTimeout(r, 1e3));
+		if (download) await Promise.race([refreshStockDaily(...download).catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, WORK_MS - (Date.now() - started))))]);
 	} catch (e) {
 		ok = false;
 		note = String(e?.message ?? e);
 	}
+	clearTimeout(timer);
 	state.fails = ok ? 0 : (state.fails ?? 0) + 1;
 	if (state.fails === 3) alert({
 		title: "Trading server problem",
