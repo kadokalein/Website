@@ -40,9 +40,9 @@
 
   function load() {
     try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); }
-    catch (e) { return blank(); }
+    catch { return blank(); }
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* storage unavailable */ } }
   const uid = () => Math.random().toString(36).slice(2, 10);
 
   /* ---------- helpers ---------- */
