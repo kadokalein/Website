@@ -161,7 +161,7 @@ export default function Subscribe() {
           <h1 className="text-3xl font-bold text-white mb-2">$20 / month</h1>
           <p className="text-[#8b949e] text-sm">Full access to Crypto Volatility &amp; Entry Tracker</p>
           <ul className="mt-4 space-y-1.5 text-sm text-[#8b949e] text-left max-w-xs mx-auto">
-            {['Live price data refreshed every 5 seconds','ATR, RSI, MACD, Bollinger Band analysis','Trade calculator with sell targets','Coin detail pages with price charts','Cancel any time'].map(f => (
+            {['Live price data refreshed every minute','ATR, RSI, MACD, Bollinger Band analysis','Trade calculator with sell targets','Coin detail pages with price charts','Cancel any time'].map(f => (
               <li key={f} className="flex items-center gap-2"><span className="text-green-400">✓</span>{f}</li>
             ))}
           </ul>

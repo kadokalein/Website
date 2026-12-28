@@ -490,6 +490,8 @@ export function createCoinbaseClient(apiKey, apiSecret, proxyBaseIn = null) {
     },
     getProduct:      (productId) => r('GET', `/products/${id(productId)}`),
     getOrder:        (orderId) => r('GET', `/orders/historical/${id(orderId)}`),
+    // → { can_view, can_trade, can_transfer, … }
+    getKeyPermissions: () => r('GET', '/key_permissions'),
     listPortfolios:  () => r('GET', '/portfolios'),
     getPortfolioBreakdown: (uuid) => r('GET', `/portfolios/${id(uuid)}`),
     placeMarketBuy:  (clientOrderId, productId, quoteSize) =>

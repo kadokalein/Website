@@ -329,7 +329,7 @@ function phoneTopic(s) {
   return s.ntfy.enabled && s.ntfy.alertTopic ? s.ntfy.alertTopic : null;
 }
 
-export async function notify({ title, message, priority = 3, tags = [], url = null, event = 'system', sequenceId = null } = {}) {
+export async function notify({ title, message, priority = 3, tags = [], url = null, event = 'system', sequenceId = null, phone = true } = {}) {
   const result = { browser: false, phone: false, error: null };
   try {
     const s = loadNotifySettings();
@@ -346,7 +346,7 @@ export async function notify({ title, message, priority = 3, tags = [], url = nu
       if (!r.ok) errors.push(r.error);
     }
 
-    const topic = phoneTopic(s);
+    const topic = phone ? phoneTopic(s) : null;
     if (topic && s.ntfy.replyTopic) {
       const payload = {
         topic, title: t, message: m, priority: clampPriority(priority),

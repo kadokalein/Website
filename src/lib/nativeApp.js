@@ -54,6 +54,11 @@ let started = false;
 export function startNativeApp() {
   if (!IS_NATIVE || started) return;
   started = true;
+
+  // iOS zooms in when a small text box is tapped, and the app has no pinch gesture to zoom back
+  // out, which left every page wider than the screen. Hold the app at its normal size.
+  document.querySelector('meta[name=viewport]')?.setAttribute('content',
+    'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover');
   applyKeepAwake();
 
   // Tapping an alert's link opens the app on that page.

@@ -163,8 +163,8 @@ export default function Calculator() {
 
       <main className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-4">
 
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1 className="font-semibold text-white">Trade Calculator</h1>
+        <div className="flex flex-col items-center gap-1">
+          <h1>Trade Calculator</h1>
           {paramSymbol && (
             <Link to={`/coin/${paramSymbol}`} className="text-xs text-[#8b949e] hover:text-white">
               {paramSymbol} detail
@@ -198,7 +198,7 @@ export default function Calculator() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 items-end">
             {/* Buy price */}
             <div>
               <label className="block text-xs text-[#8b949e] mb-1.5">

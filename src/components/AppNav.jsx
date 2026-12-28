@@ -32,15 +32,15 @@ export default function AppNav({ badge = null, actions = null, subRow = null }) 
   return (
     <header className="sticky top-0 z-10 border-b border-[#30363d] bg-[#0d1117]/95 backdrop-blur px-4 sm:px-6 pb-3 safe-header">
       <div className="flex flex-col lg:flex-row lg:items-center gap-2 lg:gap-3">
-        <div className="flex items-center justify-between gap-3 lg:flex-1 lg:justify-start min-w-0">
+        {/* Centered on phones and tablets; on wide desktop screens the bar is one row. */}
+        <div className="flex items-center justify-center lg:flex-1 lg:justify-start min-w-0">
           <Link to="/" className="flex items-center gap-2 min-w-0">
-            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="w-7 h-7 rounded-full flex-shrink-0" />
-            <span className="font-semibold text-white text-sm sm:text-base truncate">Promethea Programs</span>
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="w-8 h-8 rounded-full flex-shrink-0" />
+            <span className="font-semibold text-white text-lg truncate">Promethea Programs</span>
           </Link>
-          <div className="flex items-center gap-2 lg:hidden">{actions}</div>
         </div>
 
-        <nav className="flex items-center gap-1 overflow-x-auto lg:justify-center -mx-1 px-1" aria-label="Main">
+        <nav className="flex items-center gap-1 overflow-x-auto sm:justify-center -mx-1 px-1" aria-label="Main">
           {LINKS.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.end}
               className={({ isActive }) => `px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap border transition-colors ${
@@ -56,9 +56,11 @@ export default function AppNav({ badge = null, actions = null, subRow = null }) 
           )}
         </nav>
 
-        <div className="flex items-center gap-2 lg:flex-1 lg:justify-end">
-          <div className="hidden lg:flex items-center gap-2">{actions}</div>
-          {badge && <span className={`lg:hidden rounded text-[10px] font-semibold border px-2 py-1 ${TONES[badge.tone]}`}>{badge.text}</span>}
+        <div className="flex flex-wrap items-center justify-center gap-2 lg:flex-1 lg:justify-end">
+          {actions}
+          {badge && <span className={`lg:hidden rounded text-[10px] font-semibold border px-2 py-1 whitespace-nowrap ${TONES[badge.tone] ?? TONES.grey}`}>{badge.text}</span>}
+          {/* One group, so these buttons wrap onto the next line together. */}
+          <div className="flex items-center gap-2 min-w-0">
           {user ? (
             <>
               <span className={`text-sm font-semibold truncate max-w-[10rem] ${isAdmin ? 'text-[#bc8cff]' : 'text-white'}`}>{displayName}</span>
@@ -76,9 +78,10 @@ export default function AppNav({ badge = null, actions = null, subRow = null }) 
               <Link to="/subscribe" className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-semibold transition-colors">Subscribe</Link>
             </>
           )}
+          </div>
         </div>
       </div>
-      {subRow && <div className="mt-2 flex items-center gap-2 flex-wrap lg:justify-center">{subRow}</div>}
+      {subRow && <div className="mt-2 flex items-center gap-2 flex-wrap justify-center">{subRow}</div>}
     </header>
   );
 }

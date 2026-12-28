@@ -48,7 +48,7 @@ export default function Dashboard() {
   return <div className="min-h-screen">
     <AppNav/>
     <main className="mx-auto max-w-7xl px-4 sm:px-6 py-7 space-y-6">
-      <div className="flex flex-wrap justify-between items-center gap-3">
+      <div className="flex flex-col items-center gap-4">
         <h1>Market overview</h1><TimeframeToggle value={tf} onChange={setTf}/>
       </div>
       <div className="overview">
